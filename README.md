@@ -269,10 +269,9 @@ Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ## Contributing
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[Code of Conduct](CODE_OF_CONDUCT.md). Before opening a pull request, run
-`bun run test` and read [`AGENTS.md`](AGENTS.md) if you are touching the scanner
-(the parity contract applies).
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Before
+opening a pull request, run `bun run test` and read [`AGENTS.md`](AGENTS.md) if
+you are touching the scanner (the parity contract applies).
 
 ## Changelog
 

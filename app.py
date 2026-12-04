@@ -20,33 +20,17 @@ _ROOT = os.path.dirname(os.path.abspath(__file__))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-if "rscan" not in os.listdir(_ROOT):
-    # Local Windows checkout only (Vercel/Linux are case-sensitive and always
-    # take the fast path above): the repo holds both `rscan/` (this app) and
-    # `RScan/` (legacy shims), which collapse into ONE directory on a
-    # case-insensitive filesystem, so `import rscan` fails even though the
-    # files are on disk. Alias the on-disk directory as `rscan`; every
-    # submodule name is lowercase-exact, so `rscan.*` imports then resolve
-    # normally. `api/index.py` (Vercel) is intentionally left untouched.
-    for _entry in os.listdir(_ROOT):
-        if _entry.lower() == "rscan":
-            import importlib.util
+# The repo holds both `rscan/` (this app) and `RScan/` (legacy shims), which
+# collapse into ONE directory on a case-insensitive filesystem (local Windows),
+# so `import rscan` fails even though the files are on disk. The shared helper
+# aliases the on-disk directory as `rscan`; it is a no-op on Linux/Vercel.
+# `api/index.py` (Vercel) is intentionally left untouched.
+from rscan_bootstrap import ensure_rscan_importable  # noqa: E402
 
-            _pkg_dir = os.path.join(_ROOT, _entry)
-            _spec = importlib.util.spec_from_file_location(
-                "rscan",
-                os.path.join(_pkg_dir, "__init__.py"),
-                submodule_search_locations=[_pkg_dir],
-            )
-            if _spec is None or _spec.loader is None:
-                raise ImportError("Cannot bootstrap the rscan package on this checkout.")
-            _pkg = importlib.util.module_from_spec(_spec)
-            sys.modules["rscan"] = _pkg
-            _spec.loader.exec_module(_pkg)
-            break
+ensure_rscan_importable(_ROOT)
 
-from rscan.config import get_settings
-from rscan.web import create_app
+from rscan.config import get_settings  # noqa: E402
+from rscan.web import create_app  # noqa: E402
 
 #: WSGI callable used by ``flask run``, gunicorn and the test suite.
 app = create_app()

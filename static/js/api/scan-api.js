@@ -17,7 +17,9 @@ import { postForm } from "./client.js";
  */
 export async function scanImages(files) {
   const formData = new FormData();
-  Array.from(files).forEach((file) => formData.append("files", file));
+  for (const file of Array.from(files)) {
+    formData.append("files", file);
+  }
   const payload = await postForm(ENDPOINTS.scan, formData);
   return payload.pages || [];
 }

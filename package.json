@@ -27,15 +27,20 @@
     "check": "bun run scripts/check.ts",
     "parity": "node tests/parity/parity_worker.js && node tests/parity/parity_geometry.js && node tests/parity/parity_full.js && node tests/parity/parity_receipt.js",
     "test:js": "bun test tests/js",
-    "test:python": "sh -c 'PY=$(command -v python3 || command -v python) && exec \"$PY\" -m unittest discover -s tests -t . -p \"test_*.py\"'",
+    "test:python": "python -m unittest discover -s tests -t . -p \"test_*.py\"",
     "test": "bun run check && bun run parity && bun run test:js && bun run test:python",
-    "fixtures": "sh -c 'PY=$(command -v python3 || command -v python) && \"$PY\" scripts/gen_fixtures.py && \"$PY\" scripts/dump_stages.py && \"$PY\" scripts/dump_rgb.py'"
+    "lint": "bun run lint:js && bun run lint:python",
+    "lint:js": "biome check static/js scripts",
+    "lint:python": "python -m ruff check .",
+    "format": "biome check --write static/js scripts; python -m ruff check --fix .",
+    "fixtures": "python scripts/gen_fixtures.py && python scripts/dump_stages.py && python scripts/dump_rgb.py"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "3.11.174"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
     "@types/bun": "latest"
   },
   "engines": {

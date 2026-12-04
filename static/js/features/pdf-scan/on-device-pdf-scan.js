@@ -17,13 +17,16 @@
  * Nothing leaves the browser: no fetch, no upload, no server round-trip.
  */
 
-import { LIMITS, PDF_PROFILES, scanPoolPlan } from "../../core/constants.js";
+import {
+  IMPOSITION_BACK, IMPOSITION_FRONT, IMPOSITION_GROUP, LIMITS, PDF_PROFILES, scanPoolPlan,
+  THUMBNAIL_MAX_SIDE,
+} from "../../core/constants.js";
 import { EngineUnavailableError, LocalPdfLimitError } from "../../core/errors.js";
 import { logger } from "../../core/logger.js";
-import { acquireWorkers, enhanceCanvas, planPageChunks, releaseWorkers } from "./pdf-processing.js";
-import { appendPage, createOutputDocument, saveOutputDocument } from "./pdf-export.js";
 import { openPdfDocument } from "./pdf-engine.js";
-import { isSmallScreen, renderPageToCanvas } from "./pdf-renderer.js";
+import { appendImpositionSheet, appendPage, createOutputDocument, saveOutputDocument } from "./pdf-export.js";
+import { acquireWorkers, enhanceCanvas, planPageChunks, releaseWorkers } from "./pdf-processing.js";
+import { canvasThumbnail, canvasToDataUrl, isSmallScreen, renderPageToCanvas } from "./pdf-renderer.js";
 
 /**
  * @typedef {object} ScanPanel
@@ -43,9 +46,13 @@ import { isSmallScreen, renderPageToCanvas } from "./pdf-renderer.js";
  * @param {number|null} pageLimit null means "all pages"
  * @param {ScanPanel} panel processing-panel controller (progress reporting)
  * @param {object} profile one of `PDF_PROFILES`
+ * @param {boolean} [imposition=false] when true, assemble enhanced pages into
+ *        9-up A4 booklet sheets (front & back) instead of one page per sheet
  * @returns {Promise<{bytes: Uint8Array, pageImages: Array<{dataUrl: string, width: number, height: number}>}>}
  */
-export async function runOnDevicePdfScan(file, pageLimit, panel, profile = PDF_PROFILES.full) {
+export async function runOnDevicePdfScan(
+  file, pageLimit, panel, profile = PDF_PROFILES.full, imposition = false,
+) {
   if (file.size > LIMITS.maxLocalPdfBytes) {
     throw new LocalPdfLimitError(
       `This PDF is larger than the ${Math.round(LIMITS.maxLocalPdfBytes / (1024 * 1024))} MB local-processing limit.`);
@@ -85,6 +92,27 @@ export async function runOnDevicePdfScan(file, pageLimit, panel, profile = PDF_P
   const workerSource = firstAcquire.source;
   const output = await createOutputDocument();
   const pageImages = [];
+  // Imposition mode buffers enhanced pages until a full 18-page group (a
+  // FRONT + BACK sheet pair) is ready; the streaming path never uses this.
+  const groupBuffer = [];
+  const impositionOpts = {
+    pageMode: profile.pageMode,
+    drawBorder: profile.drawBorder,
+    jpegQuality: profile.jpegQuality,
+  };
+  /** Lay out the buffered group as a FRONT sheet then a BACK sheet, then free. */
+  async function flushImpositionGroup() {
+    if (groupBuffer.length === 0) return;
+    const front = IMPOSITION_FRONT.map((p) => groupBuffer[p - 1]?.canvas ?? null);
+    const back = IMPOSITION_BACK.map((p) => groupBuffer[p - 1]?.canvas ?? null);
+    await appendImpositionSheet(output, front, impositionOpts);
+    await appendImpositionSheet(output, back, impositionOpts);
+    for (const entry of groupBuffer) {
+      entry.canvas.width = 0;
+      entry.canvas.height = 0;
+    }
+    groupBuffer.length = 0;
+  }
   const poolLabel = workers.length > 1
     ? `${workers.length} pages at once (${plan.reason})`
     : `1 page at a time (${plan.reason})`;
@@ -141,7 +169,7 @@ export async function runOnDevicePdfScan(file, pageLimit, panel, profile = PDF_P
       try {
         scanned = await pendingScan;
       } catch (error) {
-        if (!error || !error.engineFault) throw error;
+        if (!error?.engineFault) throw error;
         // A worker's WASM engine threw an uncaught C++ exception (OpenCV
         // assertion or out-of-memory) and is left unusable. Drop the whole
         // pool, warm a smaller fresh one and re-run this batch; each retry
@@ -189,23 +217,43 @@ export async function runOnDevicePdfScan(file, pageLimit, panel, profile = PDF_P
       // Every page keeps a (downscaled) thumbnail so the grid shows all of
       // them; the PDF bytes always contained every page regardless.
       for (const item of scanned) {
-        const preview = await appendPage(output, item.canvas, {
-          pageMode: profile.pageMode,
-          drawBorder: profile.drawBorder,
-          jpegQuality: profile.jpegQuality,
-          sourcePageSize: item.sourcePageSize,
-        });
-        pageImages.push(preview);
-        panel.page(item.pageNumber);
-        panel.done(`Page ${item.pageNumber} of ${pagesToScan} scanned`);
-        panel.progress(item.pageNumber, pagesToScan);
-        // Free the bitmap now that the page is embedded: full-size A4
-        // canvases are the scan's biggest memory peak.
-        item.canvas.width = 0;
-        item.canvas.height = 0;
+        if (imposition) {
+          // Keep the per-page thumbnail + progress UX, but buffer the canvas
+          // for the 9-up sheet instead of appending it on its own.
+          const thumb = canvasThumbnail(item.canvas, THUMBNAIL_MAX_SIDE);
+          const dataUrl = canvasToDataUrl(thumb, profile.jpegQuality);
+          thumb.width = 0;
+          thumb.height = 0;
+          pageImages.push({ dataUrl, width: item.canvas.width, height: item.canvas.height });
+          panel.page(item.pageNumber);
+          panel.done(`Page ${item.pageNumber} of ${pagesToScan} scanned`);
+          panel.progress(item.pageNumber, pagesToScan);
+          groupBuffer.push({ pageNumber: item.pageNumber, canvas: item.canvas });
+          if (groupBuffer.length === IMPOSITION_GROUP) {
+            await flushImpositionGroup();
+          }
+        } else {
+          const preview = await appendPage(output, item.canvas, {
+            pageMode: profile.pageMode,
+            drawBorder: profile.drawBorder,
+            jpegQuality: profile.jpegQuality,
+            sourcePageSize: item.sourcePageSize,
+          });
+          pageImages.push(preview);
+          panel.page(item.pageNumber);
+          panel.done(`Page ${item.pageNumber} of ${pagesToScan} scanned`);
+          panel.progress(item.pageNumber, pagesToScan);
+          // Free the bitmap now that the page is embedded: full-size A4
+          // canvases are the scan's biggest memory peak.
+          item.canvas.width = 0;
+          item.canvas.height = 0;
+        }
       }
       if (!pendingScan) break;
     }
+
+    // Flush any trailing partial group (blank cells for the missing pages).
+    if (imposition) await flushImpositionGroup();
 
     panel.beginStep("Building PDF\u2026");
     panel.title("Assembling PDF\u2026");

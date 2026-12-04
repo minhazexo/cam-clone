@@ -13,9 +13,9 @@
  * contract with `static/css/style.css`.
  */
 
+import { ENDPOINTS } from "../core/constants.js";
 import { clearChildren, createEl, downloadUrl, escapeHtml, safeFilename } from "../core/dom.js";
 import { getState } from "../core/state.js";
-import { ENDPOINTS } from "../core/constants.js";
 
 /** URL of a scanned image artifact (`GET /api/image/<id>`). */
 const imageUrl = (id) => ENDPOINTS.image(id);

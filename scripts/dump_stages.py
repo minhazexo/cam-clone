@@ -14,7 +14,6 @@ Run (from the repository root)::
     python scripts/dump_stages.py
 """
 import json
-import os
 import os.path as osp
 import sys
 

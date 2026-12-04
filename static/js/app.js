@@ -25,7 +25,6 @@ import { runServerPdfScan } from "./features/pdf-scan/server-pdf-scan.js";
 import { askPageLimit } from "./ui/modal.js";
 import { notifyError } from "./ui/notifications.js";
 import { createProcessingPanel } from "./ui/progress.js";
-import { bindFilePickerButton, bindUploadZone } from "./ui/upload-zone.js";
 import {
   bindDownloadAll,
   renderImageResults,
@@ -39,6 +38,7 @@ import {
   showResultsView,
   showUploadView,
 } from "./ui/sections.js";
+import { bindFilePickerButton, bindUploadZone } from "./ui/upload-zone.js";
 
 /** Delay before revealing a finished result (keeps the "done" step readable). */
 const RESULT_REVEAL_DELAY_MS = { server: 600, local: 500 };
@@ -83,7 +83,7 @@ function init() {
  * @param {FileList|File[]} files
  */
 async function handleFiles(files) {
-  if (!files || !files.length) return;
+  if (!files?.length) return;
 
   const state = getState();
   if (state.busy) return;
@@ -141,7 +141,7 @@ async function handlePdfSelection(fileArray, file) {
   let pageLimit;
   try {
     pageLimit = await askPageLimit();
-  } catch (error) {
+  } catch (_error) {
     // User cancelled the page-limit modal: back to upload, no error shown.
     showUploadView();
     return;
@@ -179,7 +179,7 @@ async function handlePdfSelection(fileArray, file) {
     }, RESULT_REVEAL_DELAY_MS.local);
   } catch (error) {
     logger.error("on-device fallback failed", error);
-    notifyError(`Scan failed: ${error && error.message ? error.message : String(error)}`);
+    notifyError(`Scan failed: ${error?.message ? error.message : String(error)}`);
     showUploadView();
   }
 }

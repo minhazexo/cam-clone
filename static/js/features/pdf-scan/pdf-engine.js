@@ -53,7 +53,7 @@ export function ensurePdfEngine() {
 
 /** Point pdf.js at the vendored worker (never rebundled — see scripts/build.ts). */
 export function configurePdfWorker() {
-  if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+  if (window.pdfjsLib?.GlobalWorkerOptions) {
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = ASSETS.pdfWorker;
   }
 }
@@ -79,7 +79,7 @@ export async function openPdfDocument(file) {
       if (settled) return;
       settled = true;
       try {
-        if (task && task.destroy) task.destroy();
+        if (task?.destroy) task.destroy();
       } catch (error) {
         logger.debug("pdf task destroy failed", error);
       }

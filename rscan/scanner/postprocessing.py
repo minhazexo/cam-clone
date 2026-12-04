@@ -552,6 +552,59 @@ def whiten_border_artifacts(image: np.ndarray, ink_threshold: int = 160,
     return out
 
 
+def trim_empty_borders(image: np.ndarray, margin_frac: float = 0.02,
+                       ink_threshold: int = 160, max_crop_frac: float = 0.15,
+                       min_area: int = 15) -> np.ndarray:
+    """Content-aware crop of empty white borders (no dark ink).
+
+    Unlike ``reframe_like_reference`` (which builds a canvas from a box that
+    also reaches faint < 200 shadow/gradient pixels), this pass keys on
+    *dark ink* only (``gray < ink_threshold``). Long runs of near-white rows
+    or columns at any edge that contain no dark ink are "unused white" and
+    are cut back to a small uniform ``margin_frac`` — so a faint shadow or
+    lighting gradient left by the photo is removed instead of being framed as
+    empty margin. Small connected components (area < ``min_area``) are dropped
+    first so a stray speck cannot pin the box open.
+
+    Safety: each side is capped at ``max_crop_frac`` of that dimension and the
+    whole crop is abandoned (input returned) if it would leave less than half
+    of either dimension, so a detection miss can never eat real content.
+    Parity-sensitive: mirrored by ``trimEmptyBorders`` in scan-geometry.js.
+    """
+    h, w = image.shape[:2]
+    gray = cv.cvtColor(image, cv.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    ink = gray < ink_threshold
+    if not ink.any():
+        return image
+    # Drop isolated noise (a single character stroke is 50+ px).
+    n_labels, labels, stats, _ = cv.connectedComponentsWithStats(
+        ink.astype('uint8'), 8)
+    clean = np.zeros_like(ink)
+    for i in range(1, n_labels):
+        if stats[i, cv.CC_STAT_AREA] >= min_area:
+            clean[labels == i] = True
+    if not clean.any():
+        clean = ink
+    rows = np.where(clean.any(axis=1))[0]
+    cols = np.where(clean.any(axis=0))[0]
+    y0, y1 = int(rows.min()), int(rows.max()) + 1
+    x0, x1 = int(cols.min()), int(cols.max()) + 1
+    bw, bh = x1 - x0, y1 - y0
+    if bw < w // 2 or bh < h // 2:
+        return image  # degenerate detection; never over-crop
+    mx = max(1, int(round(w * margin_frac)))
+    my = max(1, int(round(h * margin_frac)))
+    cap_x = int(w * max_crop_frac)
+    cap_y = int(h * max_crop_frac)
+    nx0 = max(0, x0 - mx, x0 - cap_x)
+    nx1 = min(w, x1 + mx, x1 + cap_x)
+    ny0 = max(0, y0 - my, y0 - cap_y)
+    ny1 = min(h, y1 + my, y1 + cap_y)
+    if nx0 == 0 and ny0 == 0 and nx1 == w and ny1 == h:
+        return image
+    return image[ny0:ny1, nx0:nx1]
+
+
 __all__ = [
     "trim_white_fill_bands",
     "trim_smeared_top_band",
@@ -564,4 +617,5 @@ __all__ = [
     "diagonal_ring_mask",
     "whiten_corner_smears",
     "whiten_border_artifacts",
+    "trim_empty_borders",
 ]

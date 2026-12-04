@@ -325,6 +325,11 @@ function processPage(rgba, w, h) {
       sharp.delete();
       sharp = fitted;
     }
+    // Final content-aware crop (mirrors Python): cut empty white borders that
+    // carry no dark ink (faint shadow/gradient the reframe box reached).
+    var tb = G.trimEmptyBorders(sharp);
+    if (tb !== sharp) sharp.delete();
+    sharp = tb;
     var sharpness = sharpnessOf(sharp);
     var sdata = sharp.data;
     var out = new Uint8ClampedArray(sharp.rows * sharp.cols * 4);

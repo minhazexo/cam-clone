@@ -37,7 +37,7 @@ export function bindUploadZone(options) {
     input.multiple = options.multiple !== false;
     input.accept = options.accept || ACCEPT.all;
     input.addEventListener("change", () => {
-      if (input.files && input.files.length) onFiles(input.files);
+      if (input.files?.length) onFiles(input.files);
     });
   }
 
@@ -51,8 +51,8 @@ export function bindUploadZone(options) {
   zone.addEventListener("drop", (event) => {
     event.preventDefault();
     zone.classList.remove("dragover");
-    const files = event.dataTransfer && event.dataTransfer.files;
-    if (files && files.length && onFiles) onFiles(files);
+    const files = event.dataTransfer?.files;
+    if (files?.length && onFiles) onFiles(files);
   });
   zone.addEventListener("click", (event) => {
     if (event.target.closest(".btn")) return;

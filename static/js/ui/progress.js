@@ -19,7 +19,7 @@
  * degrades to a no-op instead of throwing (the original behaviour).
  */
 
-import { $, setClass, setText, setHidden } from "../core/dom.js";
+import { $, setClass, setHidden, setText } from "../core/dom.js";
 
 const IDS = {
   title: "procTitle",
@@ -109,7 +109,7 @@ export function createProcessingPanel() {
     if (!log) return null;
 
     // Complete the previous active step before adding a new one.
-    if (activeStep && activeStep.classList.contains("step-active")) {
+    if (activeStep?.classList.contains("step-active")) {
       activeStep.classList.remove("step-active");
       activeStep.classList.add("step-done");
       const icon = activeStep.querySelector(".step-icon");
@@ -125,7 +125,7 @@ export function createProcessingPanel() {
 
     const iconEl = document.createElement("span");
     iconEl.className =
-      "step-icon " + (state === "active" ? "active" : state === "done" ? "done" : "pending");
+      `step-icon ${state === "active" ? "active" : state === "done" ? "done" : "pending"}`;
     iconEl.textContent = state === "done" ? CHECK : state === "active" ? ARROW : DOT;
 
     const textEl = document.createElement("span");

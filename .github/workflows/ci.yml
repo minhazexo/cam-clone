@@ -53,16 +53,45 @@ jobs:
       - name: Worker, geometry and full-pipeline parity
         run: bun run parity
 
+  lint:
+    name: Lint (ruff + biome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install JS tooling
+        run: bun install
+
+      - name: Install Python linter
+        run: pip install -r requirements-dev.txt
+
+      - name: Ruff + Biome
+        run: bun run lint
+
   backend:
-    name: Python tests + smoke
+    name: Python tests + smoke (py${{ matrix.python-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
           cache: pip
 
       - name: Install dependencies

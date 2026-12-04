@@ -104,22 +104,168 @@
     return [pts[iMin], pts[iDMax], pts[iMax], pts[iDMin]];
   }
 
+  function quadAngleRange(q) { // q: [tl,tr,br,bl] -> max-min interior angle (deg)
+    function ang(p1, p2, p3) {
+      var ax = p1[0] - p2[0], ay = p1[1] - p2[1];
+      var cx = p3[0] - p2[0], cy = p3[1] - p2[1];
+      var d = Math.sqrt((ax * ax + ay * ay) * (cx * cx + cy * cy));
+      if (d === 0) return 0;
+      var cos = (ax * cx + ay * cy) / d;
+      cos = Math.max(-1, Math.min(1, cos));
+      return Math.acos(cos) * 180 / Math.PI;
+    }
+    var tl = q[0], tr = q[1], br = q[2], bl = q[3];
+    var a = [ang(tl, tr, br), ang(bl, tl, tr), ang(tr, br, bl), ang(br, bl, tl)];
+    return Math.max.apply(null, a) - Math.min.apply(null, a);
+  }
+
+  function houghCorners(edged, minDist) {
+    if (minDist === undefined) minDist = 20;
+    // Line-segment corners via probabilistic Hough (portable LSD stand-in;
+    // mirrors _hough_corners in geometry.py). H/V segments -> connected
+    // components -> line endpoints + intersections = corner candidates.
+    var h = edged.rows, w = edged.cols, i, x1, y1, x2, y2;
+    var lines = new cv.Mat();
+    cv.HoughLinesP(lines, edged, 1, Math.PI / 180, 80,
+      Math.max(20, Math.floor(w / 20)), 10);
+    var corners = [];
+    if (lines.rows === 0) { del(lines); return corners; }
+    var H = new cv.Mat.zeros(h, w, cv.CV_8U), V = new cv.Mat.zeros(h, w, cv.CV_8U);
+    var ld = lines.data32S;
+    for (i = 0; i < lines.rows; i++) {
+      x1 = ld[i * 4]; y1 = ld[i * 4 + 1]; x2 = ld[i * 4 + 2]; y2 = ld[i * 4 + 3];
+      if (Math.abs(x2 - x1) > Math.abs(y2 - y1)) {
+        var hx = [[x1, y1], [x2, y2]].sort(function (a, b) { return a[0] - b[0]; });
+        cv.line(H, new cv.Point(Math.max(hx[0][0] - 5, 0), hx[0][1]),
+          new cv.Point(Math.min(hx[1][0] + 5, w - 1), hx[1][1]), 255, 2);
+      } else {
+        var vy = [[x1, y1], [x2, y2]].sort(function (a, b) { return a[1] - b[1]; });
+        cv.line(V, new cv.Point(vy[0][0], Math.max(vy[0][1] - 5, 0)),
+          new cv.Point(vy[1][0], Math.min(vy[1][1] + 5, h - 1)), 255, 2);
+      }
+    }
+    del(lines);
+    var pair, canvases = [[H, true], [V, false]];
+    for (pair = 0; pair < 2; pair++) {
+      var canvas = canvases[pair][0], horizontal = canvases[pair][1];
+      var cs = new cv.MatVector(), hier = new cv.Mat();
+      cv.findContours(canvas, cs, hier, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE);
+      var items = [], n = cs.size(), k;
+      for (k = 0; k < n; k++) items.push(cs.get(k));
+      items.sort(function (a, b) { return cv.arcLength(b, true) - cv.arcLength(a, true); });
+      items = items.slice(0, 2);
+      for (k = 0; k < items.length; k++) {
+        var c = items[k], cnt = c.rows, cd = c.data32S;
+        var minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9, q;
+        for (q = 0; q < cnt; q++) {
+          var px = cd[q * 2], py = cd[q * 2 + 1];
+          if (px < minx) minx = px; if (px > maxx) maxx = px;
+          if (py < miny) miny = py; if (py > maxy) maxy = py;
+        }
+        if (horizontal) {
+          var ly = 0, lcn = 0, ry = 0, rcn = 0;
+          for (q = 0; q < cnt; q++) { var ax = cd[q * 2], ay = cd[q * 2 + 1]; if (ax === minx) { ly += ay; lcn++; } if (ax === maxx) { ry += ay; rcn++; } }
+          corners.push([minx, lcn ? Math.round(ly / lcn) : miny]);
+          corners.push([maxx, rcn ? Math.round(ry / rcn) : miny]);
+        } else {
+          var tx = 0, tcn = 0, bx = 0, bcn = 0;
+          for (q = 0; q < cnt; q++) { var bx2 = cd[q * 2], by2 = cd[q * 2 + 1]; if (by2 === miny) { tx += bx2; tcn++; } if (by2 === maxy) { bx += bx2; bcn++; } }
+          corners.push([tcn ? Math.round(tx / tcn) : minx, miny]);
+          corners.push([bcn ? Math.round(bx / bcn) : minx, maxy]);
+        }
+        del(c);
+      }
+      del(cs, hier);
+    }
+    var hd = H.data, vd = V.data, yy, xx;
+    for (yy = 0; yy < h; yy++) {
+      for (xx = 0; xx < w; xx++) {
+        if (hd[yy * w + xx] + vd[yy * w + xx] === 2) corners.push([xx, yy]);
+      }
+    }
+    del(H, V);
+    var filt = [], m;
+    for (m = 0; m < corners.length; m++) {
+      var keep = true, q2;
+      for (q2 = 0; q2 < filt.length; q2++) {
+        var ddx = corners[m][0] - filt[q2][0], ddy = corners[m][1] - filt[q2][1];
+        if (ddx * ddx + ddy * ddy < minDist * minDist) { keep = false; break; }
+      }
+      if (keep) filt.push(corners[m]);
+    }
+    return filt;
+  }
+
+  function polyArea(q) { // shoelace (== cv.contourArea for a simple quad)
+    var s = 0, i;
+    for (i = 0; i < 4; i++) {
+      var p = q[i], r = q[(i + 1) % 4];
+      s += p[0] * r[1] - r[0] * p[1];
+    }
+    return Math.abs(s) / 2;
+  }
+
+  function bestQuad(corners, imageArea, minAreaRatio, maxAngleRange) {
+    if (corners.length < 4) return null;
+    corners = corners.slice(0, 24); // cap corners to bound the C(n,4) quad search on busy pages
+    var quads = [], a, b, c, d;
+    for (a = 0; a < corners.length - 3; a++)
+      for (b = a + 1; b < corners.length - 2; b++)
+        for (c = b + 1; c < corners.length - 1; c++)
+          for (d = c + 1; d < corners.length; d++)
+            quads.push(orderPoints([corners[a], corners[b], corners[c], corners[d]]));
+    quads.sort(function (p, q2) { return polyArea(q2) - polyArea(p); });
+    quads = quads.slice(0, 5);
+    quads.sort(function (p, q2) { return quadAngleRange(p) - quadAngleRange(q2); });
+    for (a = 0; a < quads.length; a++) {
+      var ar = polyArea(quads[a]);
+      if (ar < minAreaRatio * imageArea || ar > 0.995 * imageArea) continue;
+      if (quadAngleRange(quads[a]) <= maxAngleRange) return quads[a];
+    }
+    return null;
+  }
+
   function findDocumentContour(rgb, minAreaRatio) {
     if (minAreaRatio === undefined) minAreaRatio = 0.25;
-    var h = rgb.rows, w = rgb.cols;
-    var gray = grayOf(rgb);
-    var blur = new cv.Mat(), edged = new cv.Mat(), kernel = cv.Mat.ones(3, 3, cv.CV_8U);
-    var contours = new cv.MatVector(), hier = new cv.Mat();
+    var MAX_ANGLE_RANGE = 40.0; // mirror of max_angle_range in geometry.py
+    var h = rgb.rows, w = rgb.cols, imageArea = h * w;
+    var gray = grayOf(rgb), quad = null;
+
+    // 1) Line-segment (Hough) corners -> best valid quad (reference style).
+    // Detect on a ~500px-tall downscale to bound the per-page Hough cost, then
+    // map the corners back to full resolution (mirrors geometry.py exactly).
+    var scale = h > 500 ? 500.0 / h : 1.0, small = gray, smallArea = imageArea;
+    var g7 = new cv.Mat(), edged = new cv.Mat(), kernel = cv.Mat.ones(3, 3, cv.CV_8U);
+    try {
+      if (scale < 1.0) {
+        small = new cv.Mat();
+        cv.resize(gray, small, new cv.Size(0, 0), scale, scale, cv.INTER_AREA);
+        smallArea = small.rows * small.cols;
+      }
+      cv.GaussianBlur(small, g7, new cv.Size(7, 7), 0);
+      cv.Canny(g7, edged, 0, 84);
+      cv.dilate(edged, edged, kernel, new cv.Point(-1, -1), 1);
+      quad = bestQuad(houghCorners(edged), smallArea, minAreaRatio, MAX_ANGLE_RANGE);
+      if (quad) {
+        var inv = 1.0 / scale;
+        quad = quad.map(function (p) { return [pyRound(p[0] * inv), pyRound(p[1] * inv)]; });
+      }
+    } catch (e) { quad = null; }
+    finally { if (small !== gray) del(small); del(g7, edged, kernel); }
+    if (quad) { del(gray); return quad; }
+
+    // 2) Fallback: approximate external contours to 4-point quads.
+    var blur = new cv.Mat(), edged2 = new cv.Mat(), kernel2 = cv.Mat.ones(3, 3, cv.CV_8U);
+    var contours = new cv.MatVector(), hier = new cv.Mat(), result = null;
     try {
       cv.GaussianBlur(gray, blur, new cv.Size(5, 5), 0);
-      cv.Canny(blur, edged, 30, 120);
-      cv.dilate(edged, edged, kernel, new cv.Point(-1, -1), 1);
-      cv.findContours(edged, contours, hier, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+      cv.Canny(blur, edged2, 30, 120);
+      cv.dilate(edged2, edged2, kernel2, new cv.Point(-1, -1), 1);
+      cv.findContours(edged2, contours, hier, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
       var n = contours.size(), i, items = [];
       for (i = 0; i < n; i++) items.push(contours.get(i));
       items.sort(function (a, b) { return cv.contourArea(b) - cv.contourArea(a); });
       items = items.slice(0, 7);
-      var imageArea = h * w, result = null;
       for (i = 0; i < items.length && !result; i++) {
         (function (cnt) {
           var area = cv.contourArea(cnt);
@@ -132,16 +278,17 @@
             if (approx.rows === 4 && cv.isContourConvex(approx)) {
               var d = approx.data32S, pts = [];
               for (var k = 0; k < 4; k++) pts.push([d[k * 2], d[k * 2 + 1]]);
-              result = orderPoints(pts);
+              var qd = orderPoints(pts);
+              if (quadAngleRange(qd) <= MAX_ANGLE_RANGE) result = qd;
             }
             del(approx);
           }
         })(items[i]);
       }
-      items.forEach(function (c) { del(c); });
       return result;
     } finally {
-      del(gray, blur, edged, kernel, contours, hier);
+      if (items) items.forEach(function (c) { del(c); });
+      del(gray, blur, edged2, kernel2, contours, hier);
     }
   }
 
@@ -624,6 +771,63 @@
     }
   }
 
+  function trimEmptyBorders(rgb, marginFrac, inkThreshold, maxCropFrac, minArea) {
+    if (marginFrac === undefined) marginFrac = 0.02;
+    if (inkThreshold === undefined) inkThreshold = 160;
+    if (maxCropFrac === undefined) maxCropFrac = 0.15;
+    if (minArea === undefined) minArea = 15;
+    // Content-aware crop of empty white borders (no dark ink). Mirrors
+    // trim_empty_borders in rscan/scanner/postprocessing.py: keys on dark ink
+    // only, so faint < 200 shadow/gradient left by the photo is cut as empty
+    // white instead of being framed. Each side capped at maxCropFrac; the
+    // whole crop is abandoned if it would leave < half of either dimension.
+    var h = rgb.rows, w = rgb.cols;
+    var gray = grayOf(rgb);
+    var labels = new cv.Mat(), stats = new cv.Mat(), cents = new cv.Mat();
+    var dark = new cv.Mat();
+    try {
+      // gray < inkThreshold  <=>  gray <= inkThreshold-1 (integer pixels).
+      cv.threshold(gray, dark, inkThreshold - 1, 255, cv.THRESH_BINARY_INV);
+      var n = cv.connectedComponentsWithStats(dark, labels, stats, cents, 8);
+      var sd = stats.data32S, ld = labels.data32S;
+      var keep = new Uint8Array(n), i, anyKept = false;
+      for (i = 1; i < n; i++) {
+        if (sd[i * 5 + 4] >= minArea) { keep[i] = 1; anyKept = true; }
+      }
+      if (!anyKept) { for (i = 1; i < n; i++) keep[i] = 1; } // clean = ink
+      var colHas = new Array(w), rowHas = new Array(h);
+      var x, y, lab;
+      for (x = 0; x < w; x++) colHas[x] = false;
+      for (y = 0; y < h; y++) rowHas[y] = false;
+      for (y = 0; y < h; y++) {
+        var base = y * w;
+        for (x = 0; x < w; x++) {
+          lab = ld[base + x];
+          if (lab && keep[lab]) { colHas[x] = true; rowHas[y] = true; }
+        }
+      }
+      var x0 = 0, x1 = w, y0 = 0, y1 = h;
+      for (x = 0; x < w; x++) { if (colHas[x]) { x0 = x; break; } }
+      for (x = w - 1; x >= 0; x--) { if (colHas[x]) { x1 = x + 1; break; } }
+      for (y = 0; y < h; y++) { if (rowHas[y]) { y0 = y; break; } }
+      for (y = h - 1; y >= 0; y--) { if (rowHas[y]) { y1 = y + 1; break; } }
+      var bw = x1 - x0, bh = y1 - y0;
+      if (bw < (w >> 1) || bh < (h >> 1)) return rgb;
+      var mx = Math.max(1, pyRound(w * marginFrac));
+      var my = Math.max(1, pyRound(h * marginFrac));
+      var capX = pyInt(w * maxCropFrac);
+      var capY = pyInt(h * maxCropFrac);
+      var nx0 = Math.max(0, x0 - mx, x0 - capX);
+      var nx1 = Math.min(w, x1 + mx, x1 + capX);
+      var ny0 = Math.max(0, y0 - my, y0 - capY);
+      var ny1 = Math.min(h, y1 + my, y1 + capY);
+      if (nx0 === 0 && ny0 === 0 && nx1 === w && ny1 === h) return rgb;
+      return rgb.roi(new cv.Rect(nx0, ny0, nx1 - nx0, ny1 - ny0)).clone();
+    } finally {
+      del(dark); del(labels); del(stats); del(cents); del(gray);
+    }
+  }
+
   function trimCoilMargin(rgb, zoneWidth, rowLo, rowHi, darkThresh) {
     if (zoneWidth === undefined) zoneWidth = 0.12;
     if (rowLo === undefined) rowLo = 0.10;
@@ -988,6 +1192,7 @@
     whitenBorderArtifacts: whitenBorderArtifacts,
     reframeLikeReference: reframeLikeReference,
     trimCoilMargin: trimCoilMargin, autoTrimMargins: autoTrimMargins,
+    trimEmptyBorders: trimEmptyBorders,
     scanGeometryChain: scanGeometryChain
   };
 });

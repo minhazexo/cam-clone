@@ -40,6 +40,7 @@ from rscan.scanner.postprocessing import (
     cut_dark_edge_bands,
     reframe_like_reference,
     remove_binding_rings,
+    trim_empty_borders,
     trim_smeared_top_band,
     trim_white_fill_bands,
     whiten_border_artifacts,
@@ -213,6 +214,16 @@ def scan_photo_to_reference(image, ksize=None, white_point=None,
             if target_w != w:
                 enhanced = cv.resize(enhanced, (target_w, h),
                                      interpolation=cv.INTER_LANCZOS4)
+        except Exception:
+            pass
+
+    # Final content-aware crop: the reframe box reaches faint (< 200) shadow /
+    # gradient pixels that carry no text, so after framing, empty white bands
+    # can remain at the edges (worst on top/left). Cut those dark-ink-free
+    # borders back to a small uniform margin. No-op on already-clean pages.
+    if reframe and not template_aligned and not preserve_borders:
+        try:
+            enhanced = trim_empty_borders(enhanced)
         except Exception:
             pass
 

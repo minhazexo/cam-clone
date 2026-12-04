@@ -4,7 +4,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import cv2 as cv
 import numpy as np
 
 from rscan.pdf.assembler import PAGE_SIZES, draw_page_border, save_bgr_pages_as_pdf

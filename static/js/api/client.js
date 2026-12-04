@@ -32,9 +32,9 @@ export async function requestJson(url, options = {}) {
 
   const payload = await readJson(response);
 
-  if (!response.ok || (payload && payload.error)) {
+  if (!response.ok || (payload?.error)) {
     const message =
-      (payload && payload.error) || `Request failed (HTTP ${response.status})`;
+      (payload?.error) || `Request failed (HTTP ${response.status})`;
     throw new ApiError(message, { status: response.status });
   }
   return payload || {};

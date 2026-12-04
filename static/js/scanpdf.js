@@ -49,7 +49,7 @@ function init() {
     },
     (error) => {
       const status = $("engineStatus");
-      const message = error && error.message ? error.message : String(error);
+      const message = error?.message ? error.message : String(error);
       if (status) status.textContent = `\u25CF Engine failed to load: ${message}`;
       logger.error("engine warm-up failed", error);
     },
@@ -90,7 +90,7 @@ async function handleFile(file) {
   let pageLimit;
   try {
     pageLimit = await askPageLimit();
-  } catch (error) {
+  } catch (_error) {
     resetToUpload();
     return;
   }
@@ -109,7 +109,10 @@ async function handleFile(file) {
   setScanButtonEnabled(false);
 
   try {
-    const { bytes, pageImages } = await runOnDevicePdfScan(file, pageLimit, panel, PDF_PROFILES.full);
+    const imposition = Boolean($("impositionToggle")?.checked);
+    const { bytes, pageImages } = await runOnDevicePdfScan(
+      file, pageLimit, panel, PDF_PROFILES.full, imposition,
+    );
     const blobUrl = setLocalPdfBlob(new Blob([bytes], { type: "application/pdf" }));
     const downloadName =
       `${safeFilename(String(file.name || "").replace(/\.pdf$/i, ""), "scanned_document")}.pdf`;
@@ -128,7 +131,7 @@ async function handleFile(file) {
 
 /** Show a failure in the step log (the page has no dialog-free error slot). */
 function notifyScanFailure(error) {
-  const message = error && error.message ? error.message : String(error);
+  const message = error?.message ? error.message : String(error);
   logger.error("on-device scan failed", error);
   panel.beginStep("Scan failed");
   panel.finishStep(`Error: ${message}`);

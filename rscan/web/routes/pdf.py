@@ -33,7 +33,7 @@ from typing import Optional
 
 from flask import Blueprint, Response, request, send_file, stream_with_context
 
-from rscan.errors import InvalidUploadError, InvalidPageLimitError, UnsupportedFileTypeError
+from rscan.errors import InvalidPageLimitError, InvalidUploadError, UnsupportedFileTypeError
 from rscan.jobs.job_worker import start_pdf_scan_job
 from rscan.services import pdf_scan_service, scan_progress_service
 from rscan.web.context import get_context

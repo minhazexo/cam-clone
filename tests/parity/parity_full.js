@@ -14,10 +14,11 @@ const GEOM_ABS = path.join(ROOT, 'static', 'js', 'workers', 'scan-geometry.js');
 const WORKER_ABS = path.join(ROOT, 'static', 'js', 'workers', 'scan-worker-v2.js');
 
 const BASE = {
-  // Regenerated after reframe-first binding order + post-enhance trim:
-  // tighter second reframe shrinks both fixtures a few px.
-  tilt_ruled: { tilt: 0.00, tiltTol: 0.15, sharp: 2002.2, w: 790, h: 1117 },
-  tilt_plain: { tilt: 0.00, tiltTol: 0.15, sharp: 2078.8, w: 791, h: 1119 },
+  // Regenerated after the content-aware empty-border crop (trim_empty_borders):
+  // uniform ~2% margins shrink both fixtures (plain was 791x1119 with 7% side
+  // bands, now 709x1101; ruled 790x1117 -> 767x1100).
+  tilt_ruled: { tilt: 0.00, tiltTol: 0.15, sharp: 2094.1, w: 767, h: 1100 },
+  tilt_plain: { tilt: 0.00, tiltTol: 0.15, sharp: 2357.1, w: 709, h: 1101 },
 };
 
 function main() {

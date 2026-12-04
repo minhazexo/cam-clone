@@ -25,7 +25,6 @@ scan anything the API would not scan.
 from __future__ import annotations
 
 import argparse
-import os
 import statistics
 import sys
 import tempfile
@@ -40,7 +39,7 @@ import pymupdf  # noqa: E402
 
 from rscan.config import get_settings  # noqa: E402
 from rscan.services import pdf_scan_service as svc  # noqa: E402
-from rscan.services.pdf_scan_service import scan_pdf_file, scan_pdf_streaming  # noqa: E402
+from rscan.services.pdf_scan_service import scan_pdf_file  # noqa: E402
 
 
 def make_sample_pdf(pages: int, out_path: str) -> str:

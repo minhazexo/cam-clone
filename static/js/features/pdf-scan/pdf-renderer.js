@@ -13,7 +13,7 @@ import { PDF_PROFILES } from "../../core/constants.js";
 /** Is the viewport a small screen (phones), where the render cap is lower? */
 export function isSmallScreen() {
   const byWindow = window.innerWidth && window.innerWidth < 768;
-  const byScreen = window.screen && window.screen.width && window.screen.width < 768;
+  const byScreen = window.screen?.width && window.screen.width < 768;
   return Boolean(byWindow || byScreen);
 }
 

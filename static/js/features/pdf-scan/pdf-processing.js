@@ -87,8 +87,8 @@ export function enhanceCanvas(canvas, worker) {
     }
 
     worker.onmessage = (event) => {
-      const data = event && event.data;
-      if (data && data.error) {
+      const data = event?.data;
+      if (data?.error) {
         // A bare numeric detail is a raw C++ exception pointer from the
         // Emscripten glue (`throw ptr`): an uncaught OpenCV assertion or an
         // out-of-memory inside the worker's WASM heap. The module is left in
@@ -104,7 +104,7 @@ export function enhanceCanvas(canvas, worker) {
         reject(error);
         return;
       }
-      if (!data || !data.pixels) {
+      if (!data?.pixels) {
         reject(new EngineUnavailableError("Worker returned invalid data."));
         return;
       }

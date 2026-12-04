@@ -60,6 +60,6 @@ async function reportDiagnostics(error) {
   const healthy = await checkServerHealth();
   logger.warn("server PDF scan failed", {
     reachable: healthy,
-    reason: error && error.message ? error.message : String(error),
+    reason: error?.message ? error.message : String(error),
   });
 }

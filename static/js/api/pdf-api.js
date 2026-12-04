@@ -80,7 +80,7 @@ export function streamPdfProgress(jobId, handlers) {
     let event;
     try {
       event = JSON.parse(message.data);
-    } catch (error) {
+    } catch (_error) {
       logger.warn("ignoring malformed progress event", message.data);
       return;
     }

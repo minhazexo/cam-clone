@@ -1,5 +1,5 @@
-import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.js";
 import { PDFDocument } from "pdf-lib";
+import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.js";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = "/static/vendor/pdf.worker.js";
 

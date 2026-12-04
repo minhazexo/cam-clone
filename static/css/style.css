@@ -179,6 +179,9 @@ button{font-family:inherit}
 .local-note span{color:var(--ok);font-size:.65rem;animation:pulseDot 2s ease infinite}
 @keyframes pulseDot{0%,100%{opacity:1}50%{opacity:.35}}
 .upload-buttons{display:flex;gap:.9rem;justify-content:center;flex-wrap:wrap;position:relative;z-index:1}
+.upload-options{margin-top:.9rem;position:relative;z-index:1}
+.upload-options label{display:inline-flex;align-items:center;gap:.5rem;font-size:.9rem;color:var(--text-muted);cursor:pointer}
+.upload-options input{width:auto;margin:0;accent-color:var(--brand)}
 
 /* Trust strip */
 .trust-row{

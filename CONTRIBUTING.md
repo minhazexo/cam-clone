@@ -10,7 +10,6 @@ invariants.
 1. Search [existing issues](https://github.com/minhazexo/cam-clone/issues) and PRs.
 2. For large changes (new pipeline stages, API shape, deploy model), open an
    issue first to discuss direction.
-3. Read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## Development setup
 

@@ -11,7 +11,7 @@
 
 import { A4_PAGE, PAGE_BORDER_STROKE_RATIO, THUMBNAIL_MAX_SIDE } from "../../core/constants.js";
 import { ensurePdfEngine } from "./pdf-engine.js";
-import { canvasToJpegBytes, canvasToDataUrl, canvasThumbnail, drawPageBorder } from "./pdf-renderer.js";
+import { canvasThumbnail, canvasToDataUrl, canvasToJpegBytes, drawPageBorder } from "./pdf-renderer.js";
 
 /**
  * Create an empty output document.
@@ -73,6 +73,49 @@ export async function appendPage(output, canvas, options) {
     width: canvas.width,
     height: canvas.height,
   };
+}
+
+/**
+ * Append one imposed A4 portrait sheet holding up to 9 enhanced pages in a
+ * 3x3 grid (row-major cells 0..8).
+ *
+ * `canvases` is a row-major array of length 9; a `null`/missing entry leaves
+ * that cell blank (used for the final partial group). The canvases are owned
+ * by the caller and are NOT freed here.
+ *
+ * @param {object} output pdf-lib document
+ * @param {Array<HTMLCanvasElement|null>} canvases 9 cells, row-major
+ * @param {{drawBorder: boolean, jpegQuality: number}} options
+ * @returns {Promise<void>}
+ */
+export async function appendImpositionSheet(output, canvases, options) {
+  const pageSize = A4_PAGE.portrait;
+  const [pageWidth, pageHeight] = pageSize;
+  const cellW = pageWidth / 3;
+  const cellH = pageHeight / 3;
+  const pdfPage = output.addPage(pageSize);
+
+  for (let i = 0; i < 9; i += 1) {
+    const canvas = canvases[i];
+    if (!canvas) continue;
+    if (options.drawBorder) drawPageBorder(canvas, PAGE_BORDER_STROKE_RATIO);
+
+    const jpegBytes = await canvasToJpegBytes(canvas, options.jpegQuality);
+    const embedded = await output.embedJpg(jpegBytes);
+
+    const row = Math.floor(i / 3);
+    const col = i % 3;
+    const fit = Math.min(cellW / canvas.width, cellH / canvas.height);
+    const drawW = canvas.width * fit;
+    const drawH = canvas.height * fit;
+    // pdf-lib's origin is bottom-left, so row 0 is the top third.
+    pdfPage.drawImage(embedded, {
+      x: col * cellW + (cellW - drawW) / 2,
+      y: pageHeight - (row + 1) * cellH + (cellH - drawH) / 2,
+      width: drawW,
+      height: drawH,
+    });
+  }
 }
 
 /**

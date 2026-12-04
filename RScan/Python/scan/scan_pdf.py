@@ -22,7 +22,6 @@ Requires: opencv-python, numpy, pymupdf.
 from __future__ import annotations
 
 import argparse
-import os
 
 try:  # imported as a top-level module when run by path
     from _compat import ensure_project_root_on_path  # noqa: F401

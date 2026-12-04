@@ -18,6 +18,7 @@ before changing anything.
 
 from __future__ import annotations
 
+import itertools
 import math
 
 import cv2 as cv
@@ -39,22 +40,169 @@ def order_points(pts: np.ndarray) -> np.ndarray:
     return rect
 
 
-def find_document_contour(image: np.ndarray, min_area_ratio: float = 0.25):
+def _quad_angle_range(quad: np.ndarray) -> float:
+    """Range (max - min) of the four interior angles of an ordered quad, degrees.
+
+    A real page photographed in perspective stays close to a rectangle (small
+    angle spread); a large spread means the 4 points are not a page outline
+    (two merged regions, a partial border). Mirrors ``MAX_QUAD_ANGLE_RANGE`` in
+    andrewdcampbell/OpenCV-Document-Scanner. Parity-sensitive: scan-geometry.js
+    has the identical helper.
+    """
+    tl, tr, br, bl = np.asarray(quad, dtype="float64")
+
+    def _angle(p1, p2, p3):
+        avec = p1 - p2
+        cvec = p3 - p2
+        denom = float(np.linalg.norm(avec) * np.linalg.norm(cvec))
+        if denom == 0.0:
+            return 0.0
+        cos = float(np.dot(avec, cvec)) / denom
+        return math.degrees(math.acos(max(-1.0, min(1.0, cos))))
+
+    angles = [
+        _angle(tl, tr, br),
+        _angle(bl, tl, tr),
+        _angle(tr, br, bl),
+        _angle(br, bl, tl),
+    ]
+    return max(angles) - min(angles)
+
+
+def _hough_lines(edged: np.ndarray):
+    """Probabilistic-Hough line segments as an ``(N, 4)`` int array, or None."""
+    lines = cv.HoughLinesP(
+        edged, 1, np.pi / 180, threshold=80,
+        minLineLength=max(20, edged.shape[1] // 20), maxLineGap=10)
+    if lines is None:
+        return None
+    return np.asarray(lines, dtype=np.int32).reshape(-1, 4)
+
+
+def _segment_corners(edged: np.ndarray, min_dist: int = 20):
+    """Line-segment corner candidates via probabilistic Hough → (x, y)s.
+
+    A portable stand-in for the LSD line detector used by
+    andrewdcampbell/OpenCV-Document-Scanner (pylsd is not available in
+    OpenCV.js, so the same Hough path runs in the browser worker via
+    ``houghCorners`` in scan-geometry.js). Horizontal and vertical segments are
+    drawn on separate canvases, merged with connected-components into single
+    lines, and their endpoints plus line intersections become corner
+    candidates.
+    """
+    h, w = edged.shape[:2]
+    lines = _hough_lines(edged)
+    if lines is None or len(lines) == 0:
+        return []
+    h_canvas = np.zeros((h, w), np.uint8)
+    v_canvas = np.zeros((h, w), np.uint8)
+    for x1, y1, x2, y2 in lines:
+        if abs(x2 - x1) > abs(y2 - y1):  # horizontal
+            (x1, y1), (x2, y2) = sorted(((x1, y1), (x2, y2)), key=lambda p: p[0])
+            cv.line(h_canvas, (max(x1 - 5, 0), y1), (min(x2 + 5, w - 1), y2), 255, 2)
+        else:  # vertical
+            (x1, y1), (x2, y2) = sorted(((x1, y1), (x2, y2)), key=lambda p: p[1])
+            cv.line(v_canvas, (x1, max(y1 - 5, 0)), (x2, min(y2 + 5, h - 1)), 255, 2)
+    corners = []
+    for canvas, horizontal in ((h_canvas, True), (v_canvas, False)):
+        cs, _ = cv.findContours(canvas, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE)
+        cs = sorted(cs, key=lambda c: cv.arcLength(c, True), reverse=True)[:2]
+        for c in cs:
+            c = c.reshape(-1, 2)
+            if horizontal:
+                mnx, mxx = int(c[:, 0].min()), int(c[:, 0].max())
+                ly = int(c[c[:, 0] == mnx][:, 1].mean())
+                ry = int(c[c[:, 0] == mxx][:, 1].mean())
+                corners.append((mnx, ly))
+                corners.append((mxx, ry))
+            else:
+                mny, mxy = int(c[:, 1].min()), int(c[:, 1].max())
+                tx = int(c[c[:, 1] == mny][:, 0].mean())
+                bx = int(c[c[:, 1] == mxy][:, 0].mean())
+                corners.append((tx, mny))
+                corners.append((bx, mxy))
+    iy, ix = np.where(h_canvas + v_canvas == 2)
+    corners += list(zip(ix.tolist(), iy.tolist()))
+    filtered = []
+    for c in corners:
+        if all((c[0] - f[0]) ** 2 + (c[1] - f[1]) ** 2 >= min_dist * min_dist
+               for f in filtered):
+            filtered.append(c)
+    return filtered
+
+
+def _best_quad(corners, image_area: float, min_area_ratio: float,
+               max_angle_range: float):
+    """Pick the largest-area valid quad from 4-corner combinations, or None.
+
+    Candidate quads are ordered, reduced to the five largest by area, then
+    tested in increasing interior-angle spread; the first that covers
+    ``min_area_ratio`` of the frame (and not the whole frame) and is within
+    ``max_angle_range`` is returned.
+    """
+    if len(corners) < 4:
+        return None
+    # cap corners to bound the C(n,4) quad search on busy pages
+    corners = list(corners)[:24]
+    quads = [order_points(np.array(cb, dtype="float32"))
+             for cb in itertools.combinations(corners, 4)]
+    quads = sorted(
+        quads,
+        key=lambda q: cv.contourArea(q.reshape(-1, 1, 2).astype("int32")),
+        reverse=True)[:5]
+    quads = sorted(quads, key=_quad_angle_range)
+    for q in quads:
+        area = cv.contourArea(q.reshape(-1, 1, 2).astype("int32"))
+        if area < min_area_ratio * image_area or area > 0.995 * image_area:
+            continue
+        if _quad_angle_range(q) <= max_angle_range:
+            return q
+    return None
+
+
+def find_document_contour(image: np.ndarray, min_area_ratio: float = 0.25,
+                          max_angle_range: float = 40.0):
     """Find the largest plausible 4-point document contour, or None.
 
     Returns ordered corner points (float32, shape (4, 2)) in image coords.
+    Primary path: line-segment (Hough) corners → best valid quad, mirroring
+    andrewdcampbell/OpenCV-Document-Scanner (LSD replaced by HoughLinesP so it
+    also runs in the browser worker). Fallback: approxPolyDP on external
+    contours. A candidate quad is rejected unless it covers ``min_area_ratio``
+    of the frame, is convex, and its interior-angle spread is within
+    ``max_angle_range`` degrees.
     """
     h, w = image.shape[:2]
+    image_area = float(h * w)
     gray = cv.cvtColor(image, cv.COLOR_BGR2GRAY)
-    gray = cv.GaussianBlur(gray, (5, 5), 0)
-    edged = cv.Canny(gray, 30, 120)
-    edged = cv.dilate(edged, np.ones((3, 3), np.uint8), iterations=1)
 
+    # 1) Line-segment corners (reference-repo style; portable to OpenCV.js).
+    # Detect on a ~500px-tall downscale to bound the per-page Hough cost, then
+    # map the corners back to full resolution (parity: scan-geometry.js mirrors
+    # this exactly, including the INTER_AREA resize and round-half-to-even).
+    scale = 500.0 / h if h > 500 else 1.0
+    if scale < 1.0:
+        small = cv.resize(gray, None, fx=scale, fy=scale,
+                          interpolation=cv.INTER_AREA)
+    else:
+        small = gray
+    small_area = float(small.shape[0] * small.shape[1])
+    g7 = cv.GaussianBlur(small, (7, 7), 0)
+    edged = cv.Canny(g7, 0, 84)
+    edged = cv.dilate(edged, np.ones((3, 3), np.uint8), iterations=1)
+    quad = _best_quad(_segment_corners(edged), small_area,
+                      min_area_ratio, max_angle_range)
+    if quad is not None:
+        return (np.round(quad.astype("float64") * (1.0 / scale))).astype("float32")
+
+    # 2) Fallback: approximate external contours to 4-point quads.
+    g5 = cv.GaussianBlur(gray, (5, 5), 0)
+    edged = cv.Canny(g5, 30, 120)
+    edged = cv.dilate(edged, np.ones((3, 3), np.uint8), iterations=1)
     contours, _ = cv.findContours(edged, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
     if not contours:
         return None
     contours = sorted(contours, key=cv.contourArea, reverse=True)[:7]
-    image_area = float(h * w)
     for cnt in contours:
         area = cv.contourArea(cnt)
         if area < min_area_ratio * image_area:
@@ -65,7 +213,9 @@ def find_document_contour(image: np.ndarray, min_area_ratio: float = 0.25):
         for eps in (0.02, 0.03, 0.05):
             approx = cv.approxPolyDP(cnt, eps * peri, True)
             if len(approx) == 4 and cv.isContourConvex(approx):
-                return order_points(approx.reshape(4, 2))
+                quad = order_points(approx.reshape(4, 2))
+                if _quad_angle_range(quad) <= max_angle_range:
+                    return quad
     return None
 
 
@@ -320,8 +470,8 @@ def estimate_color_ruling_tilt(image: np.ndarray, max_angle: float = 10.0) -> fl
         if lines is None or len(lines) < 3:
             return 0.0
         angles, weights = [], []
-        for l in lines:
-            x1, y1, x2, y2 = (int(v) for v in l)
+        for line in lines:
+            x1, y1, x2, y2 = (int(v) for v in line)
             a = math.degrees(math.atan2(y2 - y1, x2 - x1))
             if abs(a) > 12.0 and abs(abs(a) - 180.0) > 12.0:
                 continue  # not near-horizontal; diagonals lie
