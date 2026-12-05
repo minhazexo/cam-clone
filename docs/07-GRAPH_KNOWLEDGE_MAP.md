@@ -3,7 +3,7 @@
 Generated from `graph.json` (3144 nodes, 7911 edges, 125 communities) + `GRAPH_REPORT.md`. Build: AST 3119 nodes / semantic 26 nodes.
 
 ## 1. Where the nodes really are
-~90% are minified `static/vendor/pdf.worker.js` + `runtime.js` (Bun output). Project code is a minority — this is why god nodes mislead:
+~90% are minified `public/static/vendor/pdf.worker.js` + `runtime.js` (Bun output). Project code is a minority — this is why god nodes mislead:
 - Reported gods `X(167), S()(147), t()(147), U(136), C(134)…` = vendor minified symbols. **Ignore for architecture.**
 - Real hubs: `Flask Scan API` (25: app.py+index.py), `Auto Scan Core` (27), `Reference Template Alignment` (22), `Deskew Quality Gate` (16), `PDF Scan Ingest` (15), `Photo Scan Filters` (6), `Dewarp Ruling Lines` (12), `Frontend Scan UI` (40), `Project Docs UI` (19).
 

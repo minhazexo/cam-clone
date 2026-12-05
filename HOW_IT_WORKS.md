@@ -24,7 +24,7 @@ into clean, flat, high-contrast A4 scans. There are **three user-facing flows**:
 
 The defining constraint: **the same scanning algorithm exists twice** — once in
 Python (`rscan/scanner/*`) for the server, once in JavaScript
-(`static/js/workers/*`) for the browser. A parity test suite keeps the two
+(`public/static/js/workers/*`) for the browser. A parity test suite keeps the two
 byte-for-byte compatible.
 
 There are **no API keys, no secrets, and no external services** anywhere.
@@ -36,7 +36,7 @@ There are **no API keys, no secrets, and no external services** anywhere.
 ```
 ┌──────────────────────────── Browser ────────────────────────────┐
 │  /                      /scan-pdf                               │
-│  ├─ static/js/app.js     ├─ static/js/scanpdf.js                │
+│  ├─ public/static/js/app.js     ├─ public/static/js/scanpdf.js                │
 │  ├─ features/image-scan  ├─ features/pdf-scan/*                 │
 │  └─ ui/*, core/*, api/*  └─ workers/engine-loader.js            │
 │                                  │                              │
@@ -100,7 +100,7 @@ Legacy compatibility shims live under `RScan/Python/scan/` (see §14).
 
 ---
 
-## 4. Frontend directory map (`static/js/`)
+## 4. Frontend directory map (`public/static/js/`)
 
 | Path | Role |
 |---|---|
@@ -112,7 +112,7 @@ Legacy compatibility shims live under `RScan/Python/scan/` (see §14).
 | `features/pdf-scan/` | the on-device PDF flow (engine, renderer, processing, export, progress) |
 | `workers/` | OpenCV.js workers + geometry port + engine loader (classic workers, path contract) |
 
-Page entrypoints: `static/js/app.js` (home) and `static/js/scanpdf.js` (on-device).
+Page entrypoints: `public/static/js/app.js` (home) and `public/static/js/scanpdf.js` (on-device).
 
 ---
 
@@ -322,7 +322,7 @@ failing run pass** — that erases the regression signal.
 
 ## 10. Worker protocol
 
-`static/js/workers/scan-worker-v2.js` is a **classic** worker (no ES modules);
+`public/static/js/workers/scan-worker-v2.js` is a **classic** worker (no ES modules);
 shared code is pulled in with `importScripts` (OpenCV.js, then `scan-geometry.js`).
 
 ```jsonc
@@ -388,7 +388,7 @@ optional, production-safe defaults):
 Filesystem paths resolve from the **repo root**, never the CWD (serverless may
 start elsewhere).
 
-### Browser: `static/js/core/constants.js`
+### Browser: `public/static/js/core/constants.js`
 
 Single source of truth for endpoints, asset paths, limits, profiles, and the scan
 pool. Highlights:
@@ -533,11 +533,11 @@ the **on-device path is the answer to all three**.
 
 1. **Parity.** Any change to a number, operation order, rounding, kernel size, or
    channel convention in `rscan/scanner/*` must be mirrored in
-   `static/js/workers/*` and pass `bun run parity`.
+   `public/static/js/workers/*` and pass `bun run parity`.
 2. **Routes stay thin.** Validate → call a service → return a response.
 3. **Scanner/PDF never import Flask or HTTP.**
 4. **Config has one source:** `rscan/config/settings.py` (server) and
-   `static/js/core/constants.js` (browser).
+   `public/static/js/core/constants.js` (browser).
 5. **Worker + vendor paths are a contract:** `/static/js/workers/*.js` and
    `/static/vendor/*` are referenced by `core/constants.js`, templates,
    `importScripts`, and `tests/parity/*`.
@@ -561,10 +561,10 @@ shims, `POST /api/scan-pdf` (sync), `scan-worker.js` (fallback),
 |---|---|---|
 | Blank page / unstyled preview | template partial missing, or `style.css` path changed | check `templates/layouts/base.html`, `settings.py` |
 | `Scan engine is still loading` forever | `/static/vendor/opencv.js` missing or worker path wrong | `bun run check`, inspect `core/constants.js` |
-| `pdf.js worker … blocked` | `static/vendor/pdf.worker.js` missing/rebundled | `bun run build` (copied, never bundled) |
+| `pdf.js worker … blocked` | `public/static/vendor/pdf.worker.js` missing/rebundled | `bun run build` (copied, never bundled) |
 | `Job not found` on progress | job expired (TTL) or another serverless instance | see `docs/DEPLOYMENT.md` |
 | Download 404 after a scan | serverless `/tmp` is ephemeral | re-scan; local runs keep artifacts |
-| Parity MAD spike | a scanner constant/op order changed on one side only | diff `rscan/scanner` vs `static/js/workers` |
+| Parity MAD spike | a scanner constant/op order changed on one side only | diff `rscan/scanner` vs `public/static/js/workers` |
 | `bun run check` fails | a worker/vendor file moved without updating the contract | restore the path or update constants + tests + templates |
 | Image scan returns `pages: []` | unsupported extension or undecodable bytes | expected; the API skips bad inputs silently |
 | `ModuleNotFoundError: No module named 'rscan'` on Windows | `rscan/` vs `RScan/` case collision | fixed by `rscan_bootstrap.py` (auto via `app.py` / `tests/__init__.py`) |

@@ -71,7 +71,7 @@ class Settings:
     # -- paths ------------------------------------------------------------
     project_root: Path = PROJECT_ROOT
     template_folder: Path = field(default_factory=lambda: PROJECT_ROOT / "templates")
-    static_folder: Path = field(default_factory=lambda: PROJECT_ROOT / "static")
+    static_folder: Path = field(default_factory=lambda: PROJECT_ROOT / "public" / "static")
     upload_dir: Path = field(
         default_factory=lambda: Path(
             os.environ.get("RSCAN_UPLOAD_DIR")

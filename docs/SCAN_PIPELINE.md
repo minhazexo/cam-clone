@@ -5,8 +5,8 @@ flat, white-background scan. The same algorithm exists twice:
 
 | Stage | Python | JavaScript (browser) |
 |---|---|---|
-| orchestration | `rscan/scanner/pipeline.py` | `processPage` in `static/js/workers/scan-worker-v2.js` |
-| geometry | `rscan/scanner/geometry.py` | `static/js/workers/scan-geometry.js` |
+| orchestration | `rscan/scanner/pipeline.py` | `processPage` in `public/static/js/workers/scan-worker-v2.js` |
+| geometry | `rscan/scanner/geometry.py` | `public/static/js/workers/scan-geometry.js` |
 | probe/masks | `rscan/scanner/preprocessing.py` | `probeGray` / `adaptiveInkMask` |
 | photometry | `rscan/scanner/photometry.py` | `enhanceReferenceLook` |
 | cleanup | `rscan/scanner/postprocessing.py` | trims/reframe/whiten functions |
@@ -77,7 +77,7 @@ so a failing gate means "investigate", never "raise the threshold".
 
 ## Worker protocol
 
-The browser runs the pipeline inside `static/js/workers/scan-worker-v2.js`
+The browser runs the pipeline inside `public/static/js/workers/scan-worker-v2.js`
 (loaded by `scan-worker.js` as a fallback). Classic worker: no ES modules, so
 shared code is pulled in with `importScripts` (OpenCV.js, then
 `scan-geometry.js`).

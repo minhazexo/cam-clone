@@ -3,7 +3,7 @@
 ## 1. Local run
 ```
 pip install -r requirements.txt   # flask, opencv-python, numpy, pymupdf
-bun run build                     # Bun → static/vendor/runtime.js + pdf.worker.js
+bun run build                     # Bun → public/static/vendor/runtime.js + pdf.worker.js
 python app.py                     # → http://localhost:5000
 # or: bun run dev  (build + python app.py)
 bun run scripts/check.ts          # verify vendor artifacts

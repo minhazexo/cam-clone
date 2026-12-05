@@ -7,8 +7,8 @@ the process up and runs the development server.
     python app.py            # -> http://localhost:5000
 
 Environment: PORT (default 5000), RSCAN_DEBUG=1 for verbose logs.
-See ``docs/DEPLOYMENT.md`` for the Vercel entrypoint (``api/index.py``) and
-``AGENTS.md`` for the architecture map.
+The same WSGI ``app`` is used by Vercel; see ``docs/DEPLOYMENT.md`` and
+``AGENTS.md`` for deployment and architecture details.
 """
 
 from __future__ import annotations

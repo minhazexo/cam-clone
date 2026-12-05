@@ -8,7 +8,7 @@
 Three couplings are invisible in the source but expensive to break:
 
 1. **Python ↔ JavaScript scanner parity.** The browser pipeline
-   (`static/js/workers/`) mirrors the Python pipeline numerically. Nothing in
+   (`public/static/js/workers/`) mirrors the Python pipeline numerically. Nothing in
    the type system enforces it.
 2. **Worker and vendor asset paths.** `/static/js/workers/scan-worker-v2.js`,
    `/static/vendor/opencv.js`, `/static/vendor/pdf.worker.js` are referenced by
@@ -24,7 +24,7 @@ Make each coupling explicit and testable:
 * Parity: three Node harnesses (`tests/parity/*`) gate the JS output against
   committed fixtures produced by Python (MAD ≤ 3.0, exact dimensions, tilt and
   sharpness windows). Fixture regeneration is an intentional, reviewed act.
-* Paths: one constants module on each side (`static/js/core/constants.js`,
+* Paths: one constants module on each side (`public/static/js/core/constants.js`,
   `rscan/config/settings.py`) plus `bun run check` and
   `tests/js/assets.test.js`, which fail if a referenced asset is missing.
 * Ids: `templates/partials/*` documents the contract, the integration tests

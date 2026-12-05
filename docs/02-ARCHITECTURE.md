@@ -36,7 +36,7 @@ Browser (index.html + app.js + scan-worker.js + vendor/runtime.js + pdf.worker.j
 - `runtime.ts:1-12`: sets `workerSrc=/static/vendor/pdf.worker.js`, exposes `window.pdfjsLib` + `window.PDFLib`.
 
 ## 5. Build & vendor reality
-- `scripts/build.ts:1-12`: two Bun builds → `static/vendor/runtime.js` (esm) + `pdf.worker.js` (iife), `target:browser, minify:true, sourcemap:external`.
+- `scripts/build.ts:1-12`: two Bun builds → `public/static/vendor/runtime.js` (esm) + `pdf.worker.js` (iife), `target:browser, minify:true, sourcemap:external`.
 - `scripts/check.ts`: fails if either artifact missing.
 - Graph impact: ~90% of 3144 nodes are these two minified files (communities 0-29, 31-44, 46-47, 49, 51-54, 56-60, 62-65, 67-69, 71-75, 78-99, 101-114, 116-118, 120-121). Any "god node" analysis without filtering vendor is misleading — filter `source_file contains vendor` first.
 

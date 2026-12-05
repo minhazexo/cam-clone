@@ -63,11 +63,11 @@ Python pipeline (`bun run parity`).
 
 ```
 Browser
- ├─ /          → static/js/app.js           (images + server PDF jobs)
- └─ /scan-pdf  → static/js/scanpdf.js       (on-device pipeline)
+ ├─ /          → public/static/js/app.js           (images + server PDF jobs)
+ └─ /scan-pdf  → public/static/js/scanpdf.js       (on-device pipeline)
 
 Flask (rscan.web)  routes → services → { scanner, pdf, jobs } → storage
-Browser worker     static/js/workers/scan-worker-v2.js  (OpenCV.js pipeline)
+Browser worker     public/static/js/workers/scan-worker-v2.js  (OpenCV.js pipeline)
 ```
 
 Layering, request lifecycle and design rationale:
@@ -104,7 +104,7 @@ flow. To rebuild the vendored runtime:
 
 ```bash
 bun install
-bun run build                      # static/vendor/runtime.js + pdf.worker.js
+bun run build                      # public/static/vendor/runtime.js + pdf.worker.js
 ```
 
 ## Project structure
@@ -120,7 +120,7 @@ rscan/
   storage/                 storage abstraction (temp/serverless aware)
   scanner/                 the image pipeline (geometry, photometry, cleanup)
   pdf/                     page rendering + scanned-PDF assembly
-static/js/
+public/static/js/
   core/ api/ ui/           frontend infrastructure
   features/                image-scan and pdf-scan flows
   workers/                 OpenCV.js workers + geometry port + engine loader

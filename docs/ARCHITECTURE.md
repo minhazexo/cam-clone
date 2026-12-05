@@ -10,7 +10,7 @@ way. For editing guidance see `AGENTS.md`; for endpoint details see `API.md`.
 ```
 ┌──────────────────────────── Browser ────────────────────────────┐
 │  /                      /scan-pdf                               │
-│  ├─ static/js/app.js     ├─ static/js/scanpdf.js                │
+│  ├─ public/static/js/app.js     ├─ public/static/js/scanpdf.js                │
 │  ├─ features/image-scan  ├─ features/pdf-scan/*                 │
 │  └─ ui/*, core/*, api/*  └─ workers/engine-loader.js            │
 │                                  │                              │
@@ -43,11 +43,11 @@ way. For editing guidance see `AGENTS.md`; for endpoint details see `API.md`.
 | `rscan.jobs` | job state, worker thread, progress vocabulary | know about Flask request objects |
 | `rscan.storage` | artifact persistence | contain scan logic |
 | `rscan.config` | every setting and limit | be bypassed by ad-hoc env reads |
-| `static/js/core` | constants, logging, errors, DOM helpers, session state | import feature modules |
-| `static/js/api` | HTTP clients + SSE subscription | touch the DOM |
-| `static/js/ui` | panels, modal, results rendering, upload zone | know about scan maths |
-| `static/js/features` | image/PDF flows | duplicate constants or UI helpers |
-| `static/js/workers` | OpenCV.js workers + geometry port + engine loader | use ES module imports (classic workers) |
+| `public/static/js/core` | constants, logging, errors, DOM helpers, session state | import feature modules |
+| `public/static/js/api` | HTTP clients + SSE subscription | touch the DOM |
+| `public/static/js/ui` | panels, modal, results rendering, upload zone | know about scan maths |
+| `public/static/js/features` | image/PDF flows | duplicate constants or UI helpers |
+| `public/static/js/workers` | OpenCV.js workers + geometry port + engine loader | use ES module imports (classic workers) |
 
 ## 3. Request lifecycle (server PDF job)
 
