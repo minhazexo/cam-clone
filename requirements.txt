@@ -3,9 +3,11 @@
 #
 # Headless OpenCV is intentional: Vercel/containers have no libGL, and this
 # repo never calls imshow/waitKey, so opencv-python-headless is a drop-in.
+# Pinned <5: the 5.x line is bleeding-edge and often lacks a prebuilt wheel on
+# serverless build platforms (source build hangs/fails the deploy).
 
 flask>=3.0
-opencv-python-headless>=4.8
+opencv-python-headless>=4.8,<5
 numpy>=1.24
 pymupdf>=1.23
 pillow>=10
