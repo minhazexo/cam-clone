@@ -23,8 +23,8 @@ if _ROOT not in sys.path:
 # The repo holds both `rscan/` (this app) and `RScan/` (legacy shims), which
 # collapse into ONE directory on a case-insensitive filesystem (local Windows),
 # so `import rscan` fails even though the files are on disk. The shared helper
-# aliases the on-disk directory as `rscan`; it is a no-op on Linux/Vercel.
-# `api/index.py` (Vercel) is intentionally left untouched.
+# aliases the on-disk directory as `rscan`; on Linux/Vercel, the lower-case
+# package already exists, so no compatibility alias is needed.
 from rscan_bootstrap import ensure_rscan_importable  # noqa: E402
 
 ensure_rscan_importable(_ROOT)
