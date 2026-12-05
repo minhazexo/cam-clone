@@ -1,8 +1,8 @@
 """Vercel serverless entrypoint (@vercel/python).
 
 TEMPORARY DIAGNOSTIC: if create_app() fails at cold start, the real Python
-traceback is returned as text so the deploy error is visible without log
-access. REMOVE this try/except once the root cause is fixed.
+traceback is returned as the page body (HTTP 200 so it is readable) instead of
+an opaque 500. REMOVE this try/except once the root cause is fixed.
 """
 
 import os
@@ -27,6 +27,6 @@ except Exception:  # TEMPORARY: surface the real cold-start error
     @app.route("/", defaults={"p": ""})
     @app.route("/<path:p>")
     def _diagnostic(p):  # noqa: ANN001
-        return "FUNCTION INIT FAILED\n\n" + _tb, 500
+        return "FUNCTION INIT FAILED\n\n" + _tb
 
 __all__ = ["app"]
