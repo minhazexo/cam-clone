@@ -14,7 +14,7 @@ import {
   IMPOSITION_BACK,
   IMPOSITION_FRONT,
   impositionBackIndex,
-} from "../../static/js/core/constants.js";
+} from "../../public/static/js/core/constants.js";
 
 describe("imposition", () => {
   test("front and back each hold 9 cells", () => {
