@@ -38,6 +38,21 @@ Vercel configuration in `vercel.json` sets `app.py` as the function to
 configure, limits each request to 60 seconds, and explicitly includes
 `templates/**` so Jinja pages are available at runtime.
 
+### Dependency manifest
+
+`requirements.txt` is the only Python dependency file. There is deliberately no
+`pyproject.toml` in this repository.
+
+Vercel's Python builder walks up from the entrypoint and uses the **first**
+manifest it finds, and a `pyproject.toml` always wins over `requirements.txt`.
+A `pyproject.toml` that only holds tool configuration is therefore read as "this
+project declares no dependencies": nothing is installed and every Python route
+fails at import (`FUNCTION_INVOCATION_FAILED`) while `/static/**` keeps working
+from the CDN. Ruff's configuration lives in `ruff.toml` so that cannot happen.
+
+If a Python tool ever needs `pyproject.toml`, give it a real `[project]` table
+mirroring `requirements.txt` in the same change.
+
 ### Project settings
 
 Import the repository root (`minhazexo/cam-clone`) as the project root. Leave

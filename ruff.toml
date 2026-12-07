@@ -1,0 +1,25 @@
+# Ruff configuration lives here, not in pyproject.toml, on purpose.
+#
+# Vercel's Python builder walks up from the entrypoint and uses the FIRST
+# dependency manifest it finds, and a pyproject.toml always wins over
+# requirements.txt. A pyproject.toml that only carries tool configuration is
+# read as "this project declares no dependencies", so Flask, OpenCV, NumPy and
+# PyMuPDF are never installed, and every Python route fails at import with
+# FUNCTION_INVOCATION_FAILED while the CDN still serves /static/**.
+#
+# requirements.txt is the single dependency source; keep it that way. See
+# docs/DEPLOYMENT.md -> "Dependency manifest".
+
+line-length = 100
+target-version = "py312"
+# The legacy CLI shim keeps its original formatting; do not reformat it.
+extend-exclude = ["RScan/Python/scan/scan.py"]
+
+[lint]
+# E4/E7/E9 + F = pyflakes + a pycodestyle subset (real bugs, not style churn);
+# I = import sorting. E501 (line length) is left to the formatter.
+select = ["E4", "E7", "E9", "F", "I"]
+ignore = ["E501"]
+
+[lint.isort]
+known-first-party = ["rscan", "app", "api"]

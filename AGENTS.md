@@ -284,6 +284,7 @@ Do not delete legacy paths without checking callers
 | Download 404 after a scan | serverless `/tmp` is ephemeral | re-scan; local runs keep artifacts for the session |
 | Parity MAD spike | a scanner constant or op order changed on one side only | diff `rscan/scanner` against `public/static/js/workers` |
 | `bun run check` fails | a worker/vendor file was moved without updating the contract | restore the path or update constants + tests + templates |
+| Every route 500s on Vercel (`FUNCTION_INVOCATION_FAILED`), `/static/**` still loads | a `pyproject.toml` — even a tool-only one — outranks `requirements.txt`, so no dependencies get installed | keep dependencies in `requirements.txt` and tool config in `ruff.toml` (see `docs/DEPLOYMENT.md` → "Dependency manifest") |
 | Image scan returns `pages: []` | unsupported extension or undecodable bytes | expected; the API skips bad inputs silently |
 
 ## 18. Where to modify code for common tasks
