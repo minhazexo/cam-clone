@@ -29,7 +29,7 @@ class SettingsTest(unittest.TestCase):
     def test_project_root_contains_the_expected_directories(self):
         self.assertTrue((PROJECT_ROOT / "rscan").is_dir())
         self.assertTrue((PROJECT_ROOT / "templates").is_dir())
-        self.assertTrue((PROJECT_ROOT / "static").is_dir())
+        self.assertTrue((PROJECT_ROOT / "public" / "static").is_dir())
 
     def test_paths_are_absolute_and_outside_the_cwd(self):
         settings = Settings()

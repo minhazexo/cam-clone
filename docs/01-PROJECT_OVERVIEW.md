@@ -4,7 +4,7 @@ Source-grounded overview. Line refs are `file:line`.
 
 ## 1. What this project is
 - Original RScan: OpenCV document scanner in Python + Java, CamScanner / Microsoft Lens style (`README.md:2-3`).
-- This clone adds a full web product: Flask backend + browser UI + server PDF pipeline + local-first PDF/image handling (`app.py:1-8`, `templates/index.html:1-11`, `static/js/app.js`).
+- This clone adds a full web product: Flask backend + browser UI + server PDF pipeline + local-first PDF/image handling (`app.py:1-8`, `templates/index.html:1-11`, `public/static/js/app.js`).
 - Dual heritage preserved in graph community `Project Docs UI` (README + requirements + index.html, 19 nodes).
 
 ## 2. Repository layout (actual)
@@ -17,11 +17,11 @@ RScan/Python/scan/
   scan_pdf.py                   # PDF/image/dir → scanned PDF (231 lines)
   quality_gate.py               # reference-anchored regression gate (194 lines)
 templates/index.html            # upload / processing / results / page-limit modal (147 lines)
-static/js/app.js                # 31 frontend functions, 690 lines
-static/js/scan-worker.js        # pixel worker, luminance paper/ink model (28 lines)
-static/js/runtime.ts            # pdfjs + pdf-lib window bridge (12 lines)
-static/vendor/                  # Bun build output: runtime.js + pdf.worker.js (minified, ~3000 graph nodes)
-static/css/style.css            # Inter font UI
+public/static/js/app.js                # 31 frontend functions, 690 lines
+public/static/js/scan-worker.js        # pixel worker, luminance paper/ink model (28 lines)
+public/static/js/runtime.ts            # pdfjs + pdf-lib window bridge (12 lines)
+public/static/vendor/                  # Bun build output: runtime.js + pdf.worker.js (minified, ~3000 graph nodes)
+public/static/css/style.css            # Inter font UI
 scripts/build.ts                # Bun build: runtime.ts→esm, pdf.worker.js→iife, browser+minify
 scripts/check.ts                # asserts vendor artifacts exist
 package.json                    # pdf-lib ^1.17.1, pdfjs-dist 3.11.174, bun scripts

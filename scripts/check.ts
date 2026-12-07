@@ -2,7 +2,7 @@
  * Frontend asset gate (`bun run check`).
  *
  * The pages load vendored libraries and worker scripts by absolute path
- * (`static/vendor/...`, `static/js/workers/...`). Those paths are part of the
+ * (`public/static/vendor/...`, `public/static/js/workers/...`). Those paths are part of the
  * runtime contract: this script fails fast (before the parity suite, before a
  * deploy) when a required artifact is missing.
  *
@@ -12,16 +12,16 @@
 
 const required = [
   // Vendored libraries (see scripts/build.ts and docs/FRONTEND_ARCHITECTURE.md)
-  "static/vendor/runtime.js",
-  "static/vendor/pdf.worker.js",
-  "static/vendor/opencv.js",
+  "public/static/vendor/runtime.js",
+  "public/static/vendor/pdf.worker.js",
+  "public/static/vendor/opencv.js",
   // Worker layer: the OpenCV.js pipeline and the Node parity harness entry
-  "static/js/workers/scan-worker.js",
-  "static/js/workers/scan-worker-v2.js",
-  "static/js/workers/scan-geometry.js",
+  "public/static/js/workers/scan-worker.js",
+  "public/static/js/workers/scan-worker-v2.js",
+  "public/static/js/workers/scan-geometry.js",
   // Page entrypoints (ES modules imported by the templates)
-  "static/js/app.js",
-  "static/js/scanpdf.js",
+  "public/static/js/app.js",
+  "public/static/js/scanpdf.js",
 ];
 
 let missing = 0;

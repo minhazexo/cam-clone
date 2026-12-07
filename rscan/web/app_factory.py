@@ -19,6 +19,7 @@ Error handling:
 from __future__ import annotations
 
 import logging
+import os
 
 from flask import Flask, request
 from werkzeug.exceptions import HTTPException
@@ -49,10 +50,12 @@ def create_app(settings: Settings | None = None) -> Flask:
     settings = settings or get_settings()
     configure_logging(settings.debug)
 
+    # Vercel serves public/ assets through its CDN; Flask serves them locally only.
+    is_vercel = os.environ.get("VERCEL") == "1"
     app = Flask(
         __name__,
         template_folder=str(settings.template_folder),
-        static_folder=str(settings.static_folder),
+        static_folder=None if is_vercel else str(settings.static_folder),
     )
     app.config["MAX_CONTENT_LENGTH"] = settings.max_upload_bytes
 

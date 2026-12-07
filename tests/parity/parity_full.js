@@ -9,9 +9,9 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const FIX = path.join(ROOT, 'tests', 'fixtures');
-const OPENCV_ABS = path.join(ROOT, 'static', 'vendor', 'opencv.js');
-const GEOM_ABS = path.join(ROOT, 'static', 'js', 'workers', 'scan-geometry.js');
-const WORKER_ABS = path.join(ROOT, 'static', 'js', 'workers', 'scan-worker-v2.js');
+const OPENCV_ABS = path.join(ROOT, 'public', 'static', 'vendor', 'opencv.js');
+const GEOM_ABS = path.join(ROOT, 'public', 'static', 'js', 'workers', 'scan-geometry.js');
+const WORKER_ABS = path.join(ROOT, 'public', 'static', 'js', 'workers', 'scan-worker-v2.js');
 
 const BASE = {
   // Regenerated after the content-aware empty-border crop (trim_empty_borders):

@@ -15,7 +15,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
-const STATIC = join(ROOT, "static");
+const STATIC = join(ROOT, "public", "static");
 
 const constants = readFileSync(join(STATIC, "js", "core", "constants.js"), "utf8");
 

@@ -127,7 +127,7 @@ module is poisoned; the scan discards the whole pool, warms a fresh pool one
 worker smaller and re-runs that batch, degrading down to a single worker
 before failing with an actionable message (`on-device-pdf-scan.js`).
 
-Profiles (`static/js/core/constants.js: PDF_PROFILES`) keep the two local paths
+Profiles (`public/static/js/core/constants.js: PDF_PROFILES`) keep the two local paths
 honest:
 
 | | `full` (`/scan-pdf`) | `fallback` (home page last resort) |

@@ -1,6 +1,6 @@
 const builds = [
   {
-    entrypoints: ["static/js/runtime.ts"],
+    entrypoints: ["public/static/js/runtime.ts"],
     naming: "runtime.js",
     format: "esm",
   },
@@ -9,7 +9,7 @@ const builds = [
 for (const config of builds) {
   const result = await Bun.build({
     ...config,
-    outdir: "static/vendor",
+    outdir: "public/static/vendor",
     target: "browser",
     minify: true,
     sourcemap: "external",
@@ -25,8 +25,8 @@ for (const config of builds) {
 // API build byte-for-byte in protocol, and rebundling breaks its worker
 // bootstrap (getDocument() then hangs forever with no error).
 await Bun.write(
-  "static/vendor/pdf.worker.js",
+  "public/static/vendor/pdf.worker.js",
   Bun.file("node_modules/pdfjs-dist/legacy/build/pdf.worker.js")
 );
 
-console.log("Bun build complete: static/vendor/runtime.js and pdf.worker.js");
+console.log("Bun build complete: public/static/vendor/runtime.js and pdf.worker.js");

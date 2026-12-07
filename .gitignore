@@ -20,7 +20,7 @@ build/
 
 # ── Generated / vendored build outputs ───────────────────────────────────
 graphify-out/
-static/vendor/*.map
+public/static/vendor/*.map
 scanned_*.pdf
 
 # ── Local-only assets (not part of the repository) ───────────────────────

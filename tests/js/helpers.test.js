@@ -10,14 +10,14 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { formatBytes, safeFilename } from "../../static/js/core/dom.js";
-import { AppError, toUserMessage } from "../../static/js/core/errors.js";
-import { selectionSignature } from "../../static/js/core/state.js";
+import { formatBytes, safeFilename } from "../../public/static/js/core/dom.js";
+import { AppError, toUserMessage } from "../../public/static/js/core/errors.js";
+import { selectionSignature } from "../../public/static/js/core/state.js";
 import {
   PDF_PROFILES, ENDPOINTS, LIMITS, SCAN_POOL, THUMBNAIL_MAX_SIDE,
   scanPoolPlan, usableCores,
-} from "../../static/js/core/constants.js";
-import { planPageChunks } from "../../static/js/features/pdf-scan/pdf-processing.js";
+} from "../../public/static/js/core/constants.js";
+import { planPageChunks } from "../../public/static/js/features/pdf-scan/pdf-processing.js";
 
 describe("safeFilename", () => {
   test("keeps safe characters and extensions", () => {

@@ -30,9 +30,9 @@ python3 -m unittest tests.integration -v # API flows only
 ## 1. Asset gate (`bun run check`)
 
 `scripts/check.ts` asserts that the exact paths referenced by the templates,
-`static/js/core/constants.js`, and `importScripts` exist:
-`static/vendor/{runtime.js,pdf.worker.js,opencv.js}` and
-`static/js/workers/{scan-worker.js,scan-worker-v2.js,scan-geometry.js}`,
+`public/static/js/core/constants.js`, and `importScripts` exist:
+`public/static/vendor/{runtime.js,pdf.worker.js,opencv.js}` and
+`public/static/js/workers/{scan-worker.js,scan-worker-v2.js,scan-geometry.js}`,
 plus both page entrypoints. `bun run build` regenerates the vendored files.
 
 ## 2. Parity suite (`bun run parity`)

@@ -50,7 +50,7 @@ Browser ──/api/scan────────────► rscan.web.routes.
 Browser ──/api/scan-pdf-progress/<id> (SSE) ────────────────────────┘
         ──/api/image/<id>, /api/pdf/<name> ─► rscan.storage
 
-Browser only: static/js/features/pdf-scan/* ─► static/js/workers/scan-worker-v2.js (OpenCV.js)
+Browser only: public/static/js/features/pdf-scan/* ─► public/static/js/workers/scan-worker-v2.js (OpenCV.js)
 ```
 
 Dependency direction (never reverse it):
@@ -74,11 +74,11 @@ rscan.web  →  rscan.services  →  { rscan.scanner, rscan.pdf, rscan.jobs }  �
 | `rscan/storage/` | artifact storage abstraction | |
 | `rscan/scanner/` | **the scanner algorithm** (geometry/photometry/post) | parity-sensitive |
 | `rscan/pdf/` | PDF rendering + assembly | |
-| `static/js/core/` | constants, logger, errors, DOM helpers, session state | |
-| `static/js/api/` | one module per API surface | |
-| `static/js/ui/` | panel/modal/results/upload-zone controllers | |
-| `static/js/features/` | image-scan and pdf-scan flows | |
-| `static/js/workers/` | OpenCV.js workers + geometry port + engine loader | path contract |
+| `public/static/js/core/` | constants, logger, errors, DOM helpers, session state | |
+| `public/static/js/api/` | one module per API surface | |
+| `public/static/js/ui/` | panel/modal/results/upload-zone controllers | |
+| `public/static/js/features/` | image-scan and pdf-scan flows | |
+| `public/static/js/workers/` | OpenCV.js workers + geometry port + engine loader | path contract |
 | `templates/` | Jinja layout + partials + pages | ids are a contract |
 | `tests/` | `unit/`, `integration/`, `js/`, `parity/`, `fixtures/` | |
 | `scripts/` | build, parity fixture generators, quality gate | |
@@ -110,7 +110,7 @@ synchronous variant (no progress).
 
 ## 6. On-device PDF flow
 
-`static/js/features/pdf-scan/`:
+`public/static/js/features/pdf-scan/`:
 
 ```
 pdf-engine.js (pdf.js + pdf-lib ready)
@@ -151,9 +151,9 @@ The same algorithm exists twice:
 
 | Python | JavaScript |
 |---|---|
-| `rscan/scanner/pipeline.py` | `static/js/workers/scan-worker-v2.js` (`processPage`) |
-| `rscan/scanner/geometry.py` | `static/js/workers/scan-geometry.js` |
-| `rscan/scanner/photometry.py` | `static/js/workers/scan-worker-v2.js` (`enhanceReferenceLook`) |
+| `rscan/scanner/pipeline.py` | `public/static/js/workers/scan-worker-v2.js` (`processPage`) |
+| `rscan/scanner/geometry.py` | `public/static/js/workers/scan-geometry.js` |
+| `rscan/scanner/photometry.py` | `public/static/js/workers/scan-worker-v2.js` (`enhanceReferenceLook`) |
 
 Parity is enforced by three Node harnesses in `tests/parity/` that compare the
 JS output against committed fixtures produced by the Python pipeline:
@@ -195,7 +195,7 @@ bun install && bun run build        # optional: rebuilds static/vendor artifacts
 python app.py                       # → http://localhost:5000
 ```
 
-`bun run build` is only needed after changing `static/js/runtime.ts` or
+`bun run build` is only needed after changing `public/static/js/runtime.ts` or
 upgrading `pdfjs-dist`; the vendored outputs are committed.
 
 ## 12. How to run tests
@@ -225,11 +225,11 @@ namespace): `docs/DEPLOYMENT.md`.
 
 1. **Parity.** Any change to a number, operation order, rounding rule, kernel
    size, or channel convention in `rscan/scanner/*` must be mirrored in
-   `static/js/workers/*` and pass `bun run parity`.
+   `public/static/js/workers/*` and pass `bun run parity`.
 2. **Route handlers stay thin.** Validate → call a service → return a response.
 3. **`rscan/scanner/*` and `rscan/pdf/*` never import Flask or HTTP code.**
 4. **Configuration has one source:** `rscan/config/settings.py` (backend) and
-   `static/js/core/constants.js` (frontend). Do not restate limits elsewhere.
+   `public/static/js/core/constants.js` (frontend). Do not restate limits elsewhere.
 5. **Worker + vendor paths are a contract:** `/static/js/workers/*.js` and
    `/static/vendor/*` are referenced by `core/constants.js`, the templates,
    `importScripts`, and `tests/parity/*`. Moving them means updating all four.
@@ -247,8 +247,8 @@ namespace): `docs/DEPLOYMENT.md`.
   saturation, kernel divisor, reference margins/aspect, output scale).
 * The order of pipeline stages in `scan_photo_to_reference` and the
   post-enhance sequencing comments (reframe-then-bind, cleanup-after-reframe).
-* `static/js/workers/scan-geometry.js` / `scan-worker-v2.js` math.
-* `static/vendor/pdf.worker.js` (copied verbatim; rebundling breaks pdf.js).
+* `public/static/js/workers/scan-geometry.js` / `scan-worker-v2.js` math.
+* `public/static/vendor/pdf.worker.js` (copied verbatim; rebundling breaks pdf.js).
 * The public API shapes in `docs/API.md`, including HTTP status codes.
 * The uploaded-file policy: a PDF in an image batch is a 400, unsupported
   extensions are skipped, undecodable images are skipped.
@@ -265,7 +265,7 @@ namespace): `docs/DEPLOYMENT.md`.
 | `RScan/Python/scan/_compat.py` | compat helper | puts the repo root on `sys.path` for direct execution |
 | `RScan/Python/scan/scan.py` | **legacy, still functional** | original GCMODE/RMODE/SMODE modes; not used by the web app |
 | `POST /api/scan-pdf` (sync) | **active, secondary** | documented non-SSE alternative to the job flow |
-| `static/js/workers/scan-worker.js` | **active fallback** | light enhancer when OpenCV.js cannot load |
+| `public/static/js/workers/scan-worker.js` | **active fallback** | light enhancer when OpenCV.js cannot load |
 | `PDF_PROFILES.fallback` | **active fallback** | home page's last-resort local scan; legacy output preserved |
 | `trim_coil_margin` (postprocessing) | **implemented, unused** | parity-ported for future coil work; do not delete |
 
@@ -279,10 +279,10 @@ Do not delete legacy paths without checking callers
 |---|---|---|
 | Blank page / unstyled preview | template partial not found, or `style.css` path changed | check `templates/layouts/base.html`, `rscan/config/settings.py` |
 | `Scan engine is still loading` forever | `/static/vendor/opencv.js` missing, or worker path wrong | `bun run check`, inspect `core/constants.js` asset paths |
-| `pdf.js worker … blocked` | `static/vendor/pdf.worker.js` missing/rebundled | `bun run build` (it is copied, never bundled) |
+| `pdf.js worker … blocked` | `public/static/vendor/pdf.worker.js` missing/rebundled | `bun run build` (it is copied, never bundled) |
 | `Job not found` on progress | job expired (TTL) or another serverless instance served the request | see `docs/DEPLOYMENT.md` |
 | Download 404 after a scan | serverless `/tmp` is ephemeral | re-scan; local runs keep artifacts for the session |
-| Parity MAD spike | a scanner constant or op order changed on one side only | diff `rscan/scanner` against `static/js/workers` |
+| Parity MAD spike | a scanner constant or op order changed on one side only | diff `rscan/scanner` against `public/static/js/workers` |
 | `bun run check` fails | a worker/vendor file was moved without updating the contract | restore the path or update constants + tests + templates |
 | Image scan returns `pages: []` | unsupported extension or undecodable bytes | expected; the API skips bad inputs silently |
 
@@ -328,13 +328,13 @@ that break the product if violated; this list is the structural contract.
 3. **Scanner algorithms do not know about HTTP.** No status codes, URLs, or
    request objects — `rscan/errors.py` types are the only escape hatch.
 4. **The frontend does not duplicate backend business rules.** Limits, quality
-   values and profiles live in `static/js/core/constants.js` and are mirrored
+   values and profiles live in `public/static/js/core/constants.js` and are mirrored
    from `rscan/config/settings.py` deliberately — never re-derived per module.
 5. **Worker communication uses documented protocols.** Message shapes are
    specified in `docs/SCAN_PIPELINE.md`; both the browser and the Node parity
    harnesses speak the same protocol.
 6. **Configuration comes from one source.** `rscan/config/settings.py` on the
-   server, `static/js/core/constants.js` in the browser. No scattered
+   server, `public/static/js/core/constants.js` in the browser. No scattered
    `os.environ` / magic numbers.
 7. **File storage is isolated.** All read/write/delete goes through
    `rscan/storage/` (`Storage` protocol); services never build paths by hand.
@@ -364,27 +364,27 @@ that break the product if violated; this list is the structural contract.
 
 | If you need to modify… | Start here | Then check |
 |---|---|---|
-| **image upload / scan endpoint** | `rscan/web/routes/scan.py` → `rscan/services/image_scan_service.py` | `static/js/features/image-scan/`, `static/js/api/scan-api.js` |
-| **document detection (corners, warp, dewarp, deskew)** | `rscan/scanner/geometry.py` | `static/js/workers/scan-geometry.js` (**parity**), `docs/SCAN_PIPELINE.md` |
-| **image enhancement (flatten, white/black point, saturation)** | `rscan/scanner/photometry.py` | `enhanceReferenceLook` in `static/js/workers/scan-worker-v2.js` (**parity**) |
+| **image upload / scan endpoint** | `rscan/web/routes/scan.py` → `rscan/services/image_scan_service.py` | `public/static/js/features/image-scan/`, `public/static/js/api/scan-api.js` |
+| **document detection (corners, warp, dewarp, deskew)** | `rscan/scanner/geometry.py` | `public/static/js/workers/scan-geometry.js` (**parity**), `docs/SCAN_PIPELINE.md` |
+| **image enhancement (flatten, white/black point, saturation)** | `rscan/scanner/photometry.py` | `enhanceReferenceLook` in `public/static/js/workers/scan-worker-v2.js` (**parity**) |
 | **probe/mask helpers** | `rscan/scanner/preprocessing.py` | `probeGray` / `adaptiveInkMask` in `scan-geometry.js` |
 | **trims, reframing, binding removal, whitening** | `rscan/scanner/postprocessing.py` | `scan-geometry.js` (**parity**) |
 | **pipeline order / step sequencing** | `rscan/scanner/pipeline.py` | `processPage` in `scan-worker-v2.js`, `tests/parity/parity_full.js` |
 | **algorithm constants** | `rscan/scanner/constants.py` | JS mirrors + `docs/SCAN_PIPELINE.md` table (**parity**) |
-| **browser scanner / worker math** | `static/js/workers/` | `tests/parity/*` (`bun run parity`), `docs/SCAN_PIPELINE.md` |
-| **worker warm-up / engine lifecycle** | `static/js/workers/engine-loader.js` | `static/js/features/pdf-scan/pdf-processing.js` |
+| **browser scanner / worker math** | `public/static/js/workers/` | `tests/parity/*` (`bun run parity`), `docs/SCAN_PIPELINE.md` |
+| **worker warm-up / engine lifecycle** | `public/static/js/workers/engine-loader.js` | `public/static/js/features/pdf-scan/pdf-processing.js` |
 | **PDF rendering (server)** | `rscan/pdf/renderer.py` | `rscan/services/pdf_scan_service.py` |
-| **PDF assembly / A4 pages / border** | `rscan/pdf/assembler.py` | `static/js/features/pdf-scan/pdf-export.js` (browser mirror) |
-| **on-device PDF pipeline** | `static/js/features/pdf-scan/` | `static/js/scanpdf.js`, `docs/PDF_PIPELINE.md` |
-| **PDF scan endpoints / SSE** | `rscan/web/routes/pdf.py` | `rscan/services/pdf_scan_service.py`, `static/js/api/pdf-api.js` |
-| **job state / worker / progress events** | `rscan/jobs/` | `rscan/services/scan_progress_service.py`, `static/js/features/pdf-scan/pdf-progress.js` |
+| **PDF assembly / A4 pages / border** | `rscan/pdf/assembler.py` | `public/static/js/features/pdf-scan/pdf-export.js` (browser mirror) |
+| **on-device PDF pipeline** | `public/static/js/features/pdf-scan/` | `public/static/js/scanpdf.js`, `docs/PDF_PIPELINE.md` |
+| **PDF scan endpoints / SSE** | `rscan/web/routes/pdf.py` | `rscan/services/pdf_scan_service.py`, `public/static/js/api/pdf-api.js` |
+| **job state / worker / progress events** | `rscan/jobs/` | `rscan/services/scan_progress_service.py`, `public/static/js/features/pdf-scan/pdf-progress.js` |
 | **artifact storage** | `rscan/storage/` | `rscan/services/*`, `rscan/web/routes/{images,pdf}.py` |
-| **settings / limits / env vars** | `rscan/config/settings.py` | `static/js/core/constants.js`, `docs/DEPLOYMENT.md`, `.env.example` |
+| **settings / limits / env vars** | `rscan/config/settings.py` | `public/static/js/core/constants.js`, `docs/DEPLOYMENT.md`, `.env.example` |
 | **error types / status codes / messages** | `rscan/errors.py` | error handlers in `rscan/web/app_factory.py`, `docs/API.md` |
 | **logging behaviour** | `rscan/logging_config.py` | per-module `logging.getLogger(__name__)` |
-| **a new API endpoint** | new route module in `rscan/web/routes/` (+ register in `routes/__init__.py`) | service in `rscan/services/`, client in `static/js/api/`, `docs/API.md` |
-| **frontend page wiring** | `static/js/app.js` (home) / `static/js/scanpdf.js` (on-device) | `static/js/ui/`, `templates/layouts/base.html` |
-| **frontend constants / limits / endpoints** | `static/js/core/constants.js` | `rscan/config/settings.py`, `tests/js/helpers.test.js` |
+| **a new API endpoint** | new route module in `rscan/web/routes/` (+ register in `routes/__init__.py`) | service in `rscan/services/`, client in `public/static/js/api/`, `docs/API.md` |
+| **frontend page wiring** | `public/static/js/app.js` (home) / `public/static/js/scanpdf.js` (on-device) | `public/static/js/ui/`, `templates/layouts/base.html` |
+| **frontend constants / limits / endpoints** | `public/static/js/core/constants.js` | `rscan/config/settings.py`, `tests/js/helpers.test.js` |
 | **templates / layout / partials** | `templates/layouts/base.html`, `templates/partials/` | the id contract in `docs/FRONTEND_ARCHITECTURE.md` |
 | **tests** | `tests/unit/`, `tests/integration/`, `tests/js/` | `docs/TESTING.md` |
 | **parity fixtures** | `scripts/gen_fixtures.py`, `scripts/dump_stages.py` | `docs/TESTING.md` (only with an intentional pipeline change) |

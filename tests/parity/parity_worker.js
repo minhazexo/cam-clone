@@ -23,8 +23,8 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const FIX = path.join(ROOT, 'tests', 'fixtures');
-const OPENCV_ABS = path.join(ROOT, 'static', 'vendor', 'opencv.js');
-const WORKER_ABS = path.join(ROOT, 'static', 'js', 'workers', 'scan-worker-v2.js');
+const OPENCV_ABS = path.join(ROOT, 'public', 'static', 'vendor', 'opencv.js');
+const WORKER_ABS = path.join(ROOT, 'public', 'static', 'js', 'workers', 'scan-worker-v2.js');
 
 // Full-pipeline Python baselines from scripts/gen_fixtures.py (reference only).
 const FULL_BASELINES = {
