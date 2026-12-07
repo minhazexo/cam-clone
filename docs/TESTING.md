@@ -79,6 +79,9 @@ absent, which is also how CI runs.
 * `tests/js/assets.test.js` — every `/static/...` path mentioned in
   `core/constants.js` and the templates exists on disk; every relative ES-module
   import resolves; the worker's `importScripts` target exists.
+* `tests/js/pdf-processing.test.js` — the worker protocol: rendered PDF pages
+  are posted with `mode: "flat"` (photometry only, no photo geometry), the photo
+  path omits the field, and the on-device pipeline keeps asking for `flat`.
 
 DOM-heavy behaviour (panels, modal, drag & drop) is exercised through the
 integration tests (rendered HTML contract) and manual checks on both pages,

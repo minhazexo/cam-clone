@@ -6,8 +6,9 @@ The guarantees covered here are the ones the API depends on:
   finishes first;
 * ``page_done`` progress is monotonic and ends at the total, so the SSE
   progress bar can never jump backwards;
-* PDF pages are scanned at ``output_scale=1.0`` — the scanner's own default
-  is 2.0, which would silently quadruple pixels and blur text;
+* PDF pages go through the flat path: photometry at the render's own
+  resolution, no geometry — the photo geometry warps content and rescales
+  every page to its own ink box, which shifted text around;
 * the worker pool never exceeds the CPUs we may actually use;
 * a scan failure propagates instead of leaving a half-filled result.
 """
@@ -53,14 +54,20 @@ class ScanPagesParallelTests(unittest.TestCase):
     def test_empty_input_is_a_no_op(self) -> None:
         self.assertEqual(scan_pages_parallel([], self.settings), [])
 
-    def test_pdf_pages_are_scanned_at_scale_one(self) -> None:
-        # Regression guard: scan_photo_to_reference's default output_scale is
-        # 2.0 (correct for phone photos, wrong for 200-DPI rendered pages).
-        with mock.patch.object(svc, "scan_photo_to_reference") as scanner:
+    def test_pdf_pages_use_the_flat_scanner(self) -> None:
+        # Regression guard: a rendered PDF page is already rectified. The photo
+        # pipeline's contour warp and per-page ink reframe moved/rescaled text.
+        with mock.patch.object(svc, "scan_flat_page") as scanner:
             scanner.return_value = "scanned"
             svc._scan_pdf_page(_page())
         scanner.assert_called_once()
-        self.assertEqual(scanner.call_args.kwargs.get("output_scale"), 1.0)
+
+    def test_pdf_pages_keep_their_canvas(self) -> None:
+        # Same-size in, same-size out: this is what keeps every page of one
+        # document registered at one scale (no ink reframe, no upscale).
+        page = np.full((60, 40, 3), 240, dtype=np.uint8)
+        page[10:20, 5:35] = 40
+        self.assertEqual(svc._scan_pdf_page(page).shape, page.shape)
 
     def test_pool_is_bounded_by_cpus_and_page_count(self) -> None:
         self.assertGreaterEqual(svc._usable_cpus(), 1)

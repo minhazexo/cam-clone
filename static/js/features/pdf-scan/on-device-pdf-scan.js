@@ -137,7 +137,11 @@ export async function runOnDevicePdfScan(
     const stride = Math.max(1, workers.length);
     for (let at = 0; at < rendered.length; at += stride) {
       const slice = rendered.slice(at, at + stride);
-      await Promise.all(slice.map((item, index) => enhanceCanvas(item.canvas, workers[index])));
+      // Every page here is a rendered PDF page — already rectified — so the
+      // worker runs the photometry-only `flat` path: the photo geometry
+      // (corner warp, ruling dewarp, per-page ink reframe) shifted and
+      // rescaled the text, and gave each page a different scale.
+      await Promise.all(slice.map((item, index) => enhanceCanvas(item.canvas, workers[index], "flat")));
     }
     return rendered;
   }

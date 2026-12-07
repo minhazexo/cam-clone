@@ -20,7 +20,8 @@ PDF bytes (upload)
   → storage.save("in_<hex8>.pdf")
   → rscan.pdf.renderer.iter_pdf_pages_as_bgr(dpi=200)      PyMuPDF get_pixmap
        · CMYK → RGB (255 − v), grayscale → BGR
-  → rscan.scanner.pipeline.scan_photo_to_reference(page, output_scale=1.0)
+  → rscan.scanner.pipeline.scan_flat_page(page)
+       · photometry + unsharp only; the render is already rectified
        · parallel across CPU cores, bounded by settings.pdf_max_workers (≤ 8)
   → rscan.pdf.assembler.save_bgr_pages_as_pdf(...)
        · per page: optional black frame → JPEG q78 → embed
@@ -34,13 +35,21 @@ Why these defaults:
 
 * **200 DPI** keeps note-page text crisp while staying far below 300 DPI in
   pixels and bytes per page.
-* **`output_scale=1.0`** because the render is already the target resolution;
-  the 2.0× Lanczos path is for the reference-sized *image* scans.
+* **The flat path (`scan_flat_page`), not the photo pipeline.** A rendered PDF
+  page is already rectified and complete, so every geometry stage is wrong on
+  it: `find_document_contour` warps to whatever near-page quad the page
+  contains (a table border, a pasted photo, the frame of a page that was
+  itself scanned) and `reframe_like_reference` rescales each page to its own
+  ink box. The result was visible text shift inside a page and a different
+  scale/offset per page. The flat path keeps the quality gain (high-pass
+  flatten, white/black point, chroma, scale-1.0 unsharp) and returns the
+  canvas at the render's own dimensions — no `output_scale`, no reframe, one
+  geometry for the whole document.
 * **A4 + margin 0 + orientation match** gives uniform pages with no white
   bands on two sides. Reference outputs keep a thin black frame
   (`draw_page_border`, ~0.3 % of the short side).
-* **Parallel page scanning** is safe because `scan_photo_to_reference` is pure:
-  no shared state, no globals beyond the read-only reference cache.
+* **Parallel page scanning** is safe because `scan_flat_page` is pure: no
+  shared state, no globals beyond the read-only reference cache.
 
 Job-specific behaviour (`rscan/jobs/job_worker.py`):
 
@@ -65,7 +74,8 @@ File (PDF)
                                  caps: 2500 px wide (desktop) / 1800 (phone),
                                  12 MP total — a long receipt/plot must not
                                  render more pixels than the WASM heap holds
-  → pdf-processing.js  canvas → worker protocol → enhanced canvas   (one worker/page)
+  → pdf-processing.js  canvas → worker protocol (mode "flat") → enhanced canvas
+                       (one worker/page, photometry only: no geometry)
   → pdf-export.js      optional frame → JPEG → pdf-lib embedJpg      (document order)
          pageMode "a4"     → uniform A4 page, aspect-fit, centred
          pageMode "source" → the PDF's own page size (legacy fallback profile)

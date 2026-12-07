@@ -28,7 +28,7 @@ from rscan.scanner.geometry import (
     probe_gray,
     warp_to_rectangle,
 )
-from rscan.scanner.pipeline import scan_photo_to_reference
+from rscan.scanner.pipeline import scan_flat_page, scan_photo_to_reference
 from rscan.scanner.postprocessing import reframe_like_reference
 
 
@@ -140,6 +140,50 @@ class PhotometryTest(unittest.TestCase):
         self.assertEqual(DEFAULT_BLACK_POINT, 66)
         self.assertEqual(DEFAULT_BLACK_POINT2, 20)
         self.assertAlmostEqual(REF_ASPECT_FALLBACK, 893.0 / 1263.0)
+
+
+class FlatPageTest(unittest.TestCase):
+    """PDF pages are already rectified: enhance only, never re-geometry.
+
+    The photo path (contour warp + per-page ink reframe) shifted text inside
+    a page and gave every page of one document a different scale.
+    """
+
+    @staticmethod
+    def _ink_box(image):
+        gray = cv.cvtColor(image, cv.COLOR_BGR2GRAY) if image.ndim == 3 else image
+        ys, xs = np.where(gray < 128)
+        return [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
+
+    def test_flat_scan_preserves_canvas_dimensions(self):
+        page = make_page(600, 840)
+        self.assertEqual(scan_flat_page(page).shape, page.shape)
+
+    def test_flat_scan_ignores_a_page_sized_box(self):
+        # A printed box is a document feature, not a page outline; the photo
+        # path would perspective-warp to it (the reported text shift).
+        page = make_page(600, 840)
+        cv.rectangle(page, (60, 60), (540, 780), (30, 30, 30), 6)
+        self.assertEqual(scan_flat_page(page).shape, page.shape)
+
+    def test_flat_scan_does_not_move_ink(self):
+        page = make_page(600, 840)
+        before = self._ink_box(page)
+        after = self._ink_box(scan_flat_page(page))
+        for edge_before, edge_after in zip(before, after):
+            self.assertLessEqual(abs(edge_before - edge_after), 2,
+                                 f"content moved: {before} -> {after}")
+
+    def test_flat_scan_whitens_paper_and_keeps_ink_dark(self):
+        page = make_page(600, 840)
+        scanned = scan_flat_page(page)
+        self.assertGreater(scanned.mean(), page.mean())
+        self.assertGreater(float(scanned[5, 5].mean()), 200)
+        self.assertLess(float(scanned[45:50, 100:400].mean()), 120)
+
+    def test_flat_scan_rejects_empty_input(self):
+        with self.assertRaises(ValueError):
+            scan_flat_page(None)
 
 
 class ImageIoTest(unittest.TestCase):

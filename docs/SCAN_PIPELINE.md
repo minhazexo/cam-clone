@@ -9,6 +9,7 @@ flat, white-background scan. The same algorithm exists twice:
 | geometry | `rscan/scanner/geometry.py` | `static/js/workers/scan-geometry.js` |
 | probe/masks | `rscan/scanner/preprocessing.py` | `probeGray` / `adaptiveInkMask` |
 | photometry | `rscan/scanner/photometry.py` | `enhanceReferenceLook` |
+| flat page (PDF) | `scan_flat_page` in `pipeline.py` | `processImage` in `scan-worker-v2.js` |
 | cleanup | `rscan/scanner/postprocessing.py` | trims/reframe/whiten functions |
 | constants | `rscan/scanner/constants.py` | top of `scan-worker-v2.js` + `scan-geometry.js` |
 
@@ -57,6 +58,28 @@ Parity between the two is protected by `tests/parity/*` (see `TESTING.md`).
 `preserve_borders=True` skips every destructive cleanup (coils, notes and
 watermarks survive) while still straightening, enhancing and framing.
 
+## Flat pages (PDF input)
+
+`scan_flat_page(image)` is the PDF entry point (server render and on-device
+render both use it). A rendered PDF page is already rectified, so the photo
+geometry is not corrective on it, it is destructive:
+
+* `find_document_contour` + `warp_to_rectangle` latch onto any near-page quad
+  the page happens to contain (a table border, a pasted photo, the frame of a
+  page that was itself scanned) and perspective-warp the content to it — text
+  inside that box shifts and stretches;
+* `reframe_like_reference` rescales every page to its *own* ink bounding box,
+  so pages of one document come out at different scales and offsets and the
+text appears to jump from page to page.
+
+The flat path therefore runs only step 4 (photometry) plus the scale-1.0
+light unsharp, and returns the canvas at its input dimensions. No constants
+change, so the parity gates are unaffected; `processPage` (photo) keeps the
+full pipeline above.
+
+Worker protocol: send `{ width, height, pixels, mode: "flat" }` to run this
+path. `mode` is optional; omitting it keeps the photo pipeline.
+
 ## Constants and why they matter
 
 | Constant | Value | Purpose | Parity-sensitive |
@@ -90,7 +113,9 @@ shared code is pulled in with `importScripts` (OpenCV.js, then
 // → { "ready": true, "engine": "v2-full" }
 
 // 2. scan request (main thread → worker), RGBA, 4 bytes/px
-{ "width": 1200, "height": 1700, "pixels": ArrayBuffer }   // transferred
+{ "width": 1200, "height": 1700, "pixels": ArrayBuffer }   // photo pipeline
+{ "width": 1200, "height": 1700, "pixels": ArrayBuffer,   // rendered PDF page
+  "mode": "flat" }                                          // (photometry only)
 // → success
 { "width": 1180, "height": 1670, "pixels": ArrayBuffer,     // transferred
   "stats": { "sharpness": 2081.6 } }

@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — PDF scans moved the text around
+
+Scanning a PDF produced good contrast but the text looked displaced: lines sat
+at slightly different places inside a page, and the same document came out at a
+different scale/offset from page to page. The cause was the phone-photo
+geometry running on pages that are already flat:
+
+* `find_document_contour` + `warp_to_rectangle` treated any near-page-sized
+  quad *inside* the page (a table border, a pasted photo, a frame drawn by an
+  earlier scan) as the page outline and perspective-warped the content to it —
+  on 200-DPI renders of the test document this fired on whole pages and
+  cropped/stretched them;
+* the ink reframe (`reframe_like_reference`) then rescaled every page to its
+  own content box, so five consecutive pages of one document came out
+  2149–2318 px tall and each was embedded into A4 at a different scale.
+
+- **New flat path for PDF pages (both sides of the pipeline).**
+  `rscan/scanner/pipeline.py: scan_flat_page` and the worker's existing
+  `processImage` run the photometry (high-pass flatten, white/black point,
+  chroma) plus the scale-1.0 light unsharp and **keep the render's canvas
+  pixel for pixel** — no corner detection, no dewarp, no deskew, no reframe.
+  The quality gain is unchanged; the geometry is now identical on every page.
+- **Wired everywhere a PDF is scanned.** Server sync + job
+  (`pdf_scan_service._scan_pdf_page`), the CLI/`pdf_service` facade, and the
+  on-device flow (`pdf-processing.enhanceCanvas(..., "flat")`) all take the
+  flat path. The worker protocol gained an optional `mode: "flat"` field, so
+  the photo pipeline (`processPage`) is untouched and `bun run parity` is
+  unaffected.
+- **Regression coverage.** `FlatPageTest` (dims preserved, a printed box is
+  not treated as a page outline, ink does not move, paper still whitens) and
+  the PDF-service units now assert the canvas is preserved instead of the old
+  reframe-to-reference-aspect behaviour.
+
 ### Fixed — results grid showed only 12 pages after a PDF scan
 
 On-device PDF scans previewed every page in the results grid only up to

@@ -21,7 +21,7 @@ import numpy as np
 
 from rscan.pdf.assembler import PageSize, save_bgr_pages_as_pdf
 from rscan.pdf.renderer import collect_pages
-from rscan.scanner.pipeline import scan_photo_to_reference
+from rscan.scanner.pipeline import scan_flat_page, scan_photo_to_reference
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +52,13 @@ def scan_pdf_to_reference(input_path: str, output_pdf: str, dpi: int = 200,
     uniform A4 pages with zero margin. ``page_size`` accepts "A4",
     "Letter", an explicit ``(w, h)`` point tuple, or None for the legacy
     variable-size behaviour.
+
+    PDF input takes the flat path (``scan_flat_page``): the render is already
+    rectified, so only photometry runs. The photo pipeline's contour warp and
+    per-page ink reframe shifted text inside a page and rescaled every page
+    differently — the reason PDF scans used to look "wobbly" page to page.
+    Image/directory input keeps the photo pipeline (``scan_kwargs``,
+    ``output_scale``, ``no_trim``).
     """
     scan_kwargs.setdefault("output_scale", output_scale)
     started = time.time()
@@ -72,7 +79,10 @@ def scan_pdf_to_reference(input_path: str, output_pdf: str, dpi: int = 200,
         page_started = time.time()
         logger.info("scanning page %d/%d (%dx%d) ...",
                     i + 1, len(pages), page.shape[1], page.shape[0])
-        out = scan_photo_to_reference(page, trim=not no_trim, **scan_kwargs)
+        if input_path.lower().endswith(".pdf"):
+            out = scan_flat_page(page)
+        else:
+            out = scan_photo_to_reference(page, trim=not no_trim, **scan_kwargs)
         logger.info("pdf scan page %d done elapsed=%.2fs dims=%dx%d",
                     i + 1, time.time() - page_started, out.shape[1], out.shape[0])
         scanned.append(out)
@@ -94,17 +104,14 @@ def scan_pdf_to_reference(input_path: str, output_pdf: str, dpi: int = 200,
     return output_pdf
 
 
-def scan_pdf_page_images(pages: List[np.ndarray], output_scale: float = 1.0,
-                         no_trim: bool = False) -> List[np.ndarray]:
-    """Scan an in-memory list of BGR pages with the shared pipeline.
+def scan_pdf_page_images(pages: List[np.ndarray]) -> List[np.ndarray]:
+    """Scan an in-memory list of rendered BGR PDF pages (flat path).
 
-    Small helper so the streaming service and future callers do not repeat
-    the ``trim=not no_trim, output_scale=...`` incantation.
+    Rendered PDF pages are already rectified: enhance them without the photo
+    geometry, keeping every page's canvas so the whole document stays at one
+    scale and offset.
     """
-    return [
-        scan_photo_to_reference(page, trim=not no_trim, output_scale=output_scale)
-        for page in pages
-    ]
+    return [scan_flat_page(page) for page in pages]
 
 
 __all__ = ["scan_pdf_to_reference", "scan_pdf_page_images"]

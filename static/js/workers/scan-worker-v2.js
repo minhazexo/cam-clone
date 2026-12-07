@@ -19,8 +19,11 @@ function GEO() {
  * (Gaussian sigma 0.8, addWeighted 1.3/-0.3).
  *
  * Works in RGB: the pipeline math is channel-symmetric, so BGR<->RGB order does
- * not matter. Worker protocol: onmessage {width,height,pixels:ArrayBuffer RGBA}
- * -> posts {width,height,pixels:ArrayBuffer RGBA, stats:{sharpness}}.
+ * not matter. Worker protocol: onmessage {width,height,pixels:ArrayBuffer RGBA,
+ * mode?} -> posts {width,height,pixels:ArrayBuffer RGBA, stats:{sharpness}}.
+ * `mode: 'flat'` runs the photometry-only path (processImage) for rendered PDF
+ * pages, which are already rectified; the default runs the full photo pipeline
+ * (processPage).
  * Alpha is stripped on input, re-added opaque (255) on output.
  *
  * Mat discipline: every cv.Mat is deleted in try/finally. One leaked Mat per
@@ -355,7 +358,11 @@ if (typeof importScripts === 'function') {
       return;
     }
     try {
-      var res = processPage(new Uint8Array(msg.pixels), msg.width, msg.height);
+      // Rendered PDF pages are already rectified: geometry would warp/crop
+      // them per page. `flat` keeps the photometry gain and the canvas.
+      var res = msg.mode === 'flat'
+        ? processImage(new Uint8Array(msg.pixels), msg.width, msg.height)
+        : processPage(new Uint8Array(msg.pixels), msg.width, msg.height);
       self.postMessage(
         { width: res.width, height: res.height, pixels: res.data.buffer, stats: { sharpness: res.sharpness } },
         [res.data.buffer]

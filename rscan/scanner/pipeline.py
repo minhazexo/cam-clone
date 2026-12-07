@@ -1,4 +1,7 @@
-"""Scanner pipeline orchestration — the single entry point of the domain.
+"""Scanner pipeline orchestration — the entry points of the domain.
+
+``scan_photo_to_reference`` is the phone-photo pipeline; ``scan_flat_page`` is
+the PDF-page pipeline (photometry only, geometry untouched).
 
 ``scan_photo_to_reference`` reads like the pipeline it is:
 
@@ -230,4 +233,40 @@ def scan_photo_to_reference(image, ksize=None, white_point=None,
     return enhanced
 
 
-__all__ = ["scan_photo_to_reference"]
+def scan_flat_page(image, ksize=None, white_point=None, black_point=None,
+                   black_point2=None):
+    """Enhance an already-rectified page (a rendered PDF page) — no geometry.
+
+    A rendered PDF page arrives flat, axis-aligned and complete, so the photo
+    geometry is not corrective on it; it is destructive:
+
+    * ``find_document_contour`` latches onto any near-page-sized quad it can
+      find on the page (a table border, a pasted photo, the frame of a page
+      that was itself scanned) and perspective-warps the content to it, which
+      visibly shifts and stretches the text inside that box;
+    * ``reframe_like_reference`` rescales every page to its *own* ink
+      bounding box, so two pages of the same document come out at different
+      scales and offsets and the text appears to jump from page to page.
+
+    This path keeps the quality gain of the scanner — high-pass flatten,
+    white-point and black-point stretches, chroma survival, plus the
+    scale-1.0 light unsharp — and returns the canvas at its input dimensions,
+    so every page of a document shares one geometry.
+
+    Raises:
+        ValueError: for an empty/None input image.
+    """
+    if image is None or getattr(image, "size", 0) == 0:
+        raise ValueError("empty input image")
+    enhanced = enhance_reference_look(
+        image, ksize=ksize, white_point=white_point,
+        black_point=black_point, black_point2=black_point2,
+    )
+    try:
+        blur = cv.GaussianBlur(enhanced, (0, 0), sigmaX=0.8)
+        return cv.addWeighted(enhanced, 1.3, blur, -0.3, 0)
+    except Exception:
+        return enhanced
+
+
+__all__ = ["scan_photo_to_reference", "scan_flat_page"]

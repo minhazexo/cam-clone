@@ -9,7 +9,8 @@ Module map (a reader should be able to stop after this list):
     postprocessing.py  trims, reframing, binding removal, border whitening
     reference.py       bundled reference-template measurement + alignment
     image_io.py        bytes -> BGR decode (EXIF aware) and JPEG encode
-    pipeline.py        orchestration: scan_photo_to_reference()
+    pipeline.py        orchestration: scan_photo_to_reference() (photos),
+                        scan_flat_page() (rectified PDF pages)
 
 Hard rules for this package:
     * No Flask, no HTTP, no file paths from the caller, no globals beyond the
@@ -20,6 +21,6 @@ Hard rules for this package:
       ``bun run parity``.
 """
 
-from rscan.scanner.pipeline import scan_photo_to_reference
+from rscan.scanner.pipeline import scan_flat_page, scan_photo_to_reference
 
-__all__ = ["scan_photo_to_reference"]
+__all__ = ["scan_photo_to_reference", "scan_flat_page"]

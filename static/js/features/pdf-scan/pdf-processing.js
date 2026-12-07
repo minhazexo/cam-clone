@@ -4,7 +4,7 @@
  * Protocol (documented in `docs/SCAN_PIPELINE.md` and implemented in
  * `static/js/workers/scan-worker-v2.js`):
  *
- *   request   { width, height, pixels: ArrayBuffer }        RGBA, transferable
+ *   request   { width, height, pixels: ArrayBuffer, mode? }  RGBA, transferable
  *   response  { width, height, pixels: ArrayBuffer, stats } RGBA, transferable
  *   error     { error: string }
  *   warmup    { ping: true } -> { ready: true, engine: "v2-full" }
@@ -69,9 +69,12 @@ export function planPageChunks(total, size) {
  *
  * @param {HTMLCanvasElement} canvas
  * @param {Worker} worker
+ * @param {string} [mode] `"flat"` runs the photometry-only path (rendered PDF
+ *        pages, which are already rectified); omitted runs the full photo
+ *        pipeline. The light fallback worker ignores it.
  * @returns {Promise<HTMLCanvasElement>} the same canvas, with scanned pixels
  */
-export function enhanceCanvas(canvas, worker) {
+export function enhanceCanvas(canvas, worker, mode) {
   return new Promise((resolve, reject) => {
     if (!worker) {
       reject(new EngineUnavailableError("Scan worker pool ran out of workers for this page."));
@@ -128,10 +131,13 @@ export function enhanceCanvas(canvas, worker) {
     };
 
     try {
-      worker.postMessage(
-        { width: canvas.width, height: canvas.height, pixels: imageData.data.buffer },
-        [imageData.data.buffer],
-      );
+      const message = {
+        width: canvas.width,
+        height: canvas.height,
+        pixels: imageData.data.buffer,
+      };
+      if (mode) message.mode = mode;
+      worker.postMessage(message, [imageData.data.buffer]);
     } catch (error) {
       reject(error);
     }

@@ -12,7 +12,7 @@ Two entry points, one shared pipeline::
 Both run the same stages in the same order:
 
     render pages at settings.pdf_dpi
-      -> rscan.scanner.pipeline per page (output_scale=1.0)
+      -> rscan.scanner.pipeline.scan_flat_page per page (photometry only)
       -> rscan.pdf.assembler on uniform A4 pages
 
 ``on_event`` receives the dicts built in ``rscan.jobs.events``; the service
@@ -34,7 +34,7 @@ from rscan.errors import PdfProcessingError
 from rscan.jobs import events
 from rscan.pdf.assembler import save_bgr_pages_as_pdf
 from rscan.pdf.renderer import collect_pages
-from rscan.scanner.pipeline import scan_photo_to_reference
+from rscan.scanner.pipeline import scan_flat_page
 
 logger = logging.getLogger(__name__)
 
@@ -63,14 +63,16 @@ def _usable_cpus() -> int:
 
 
 def _scan_pdf_page(page: np.ndarray) -> np.ndarray:
-    """Scan one rendered PDF page at its native resolution.
+    """Scan one rendered PDF page on the flat path (canvas preserved).
 
-    ``output_scale=1.0`` is deliberate: the 2.0 Lanczos upscale blurs text
-    edges while quadrupling pixels, and the 200-DPI render is already the
-    target resolution for A4 output (the scanner's own default is 2.0 for
-    phone photos, which are usually smaller than the A4 canvas).
+    The render is already rectified, so the photo geometry must not run: on a
+    document page corner detection warps whatever near-page quad it finds
+    (a table, a pasted photo, a scanned page's frame) and the ink reframe
+    rescales each page to its own content box — text then shifts inside a
+    page and jumps between pages. ``scan_flat_page`` keeps the photometry and
+    unsharp quality gain at the render's own resolution.
     """
-    return scan_photo_to_reference(page, output_scale=1.0)
+    return scan_flat_page(page)
 
 
 def scan_pages_parallel(

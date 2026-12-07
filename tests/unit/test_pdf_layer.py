@@ -8,7 +8,6 @@ import numpy as np
 
 from rscan.pdf.assembler import PAGE_SIZES, draw_page_border, save_bgr_pages_as_pdf
 from rscan.pdf.pdf_service import scan_pdf_page_images
-from rscan.scanner.constants import REF_ASPECT_FALLBACK
 
 
 def make_pages(count=2, width=120, height=170):
@@ -102,13 +101,12 @@ class PdfServiceTest(unittest.TestCase):
             self.assertEqual(result.ndim, 3)
             self.assertGreater(result.size, 0)
 
-    def test_scan_pdf_page_images_reframes_to_the_reference_aspect(self):
+    def test_scan_pdf_page_images_preserves_the_page_canvas(self):
+        # PDF pages are already rectified: no contour warp, no ink reframe, no
+        # rescale. This is what keeps every page of a document registered.
         page = make_pages(1, 160, 220)[0]
-        scanned = scan_pdf_page_images([page], output_scale=1.0)[0]
-        # The pipeline re-frames every page onto a reference-aspect canvas, so
-        # dimensions change but the aspect ratio is constrained.
-        height, width = scanned.shape[:2]
-        self.assertAlmostEqual(width / height, REF_ASPECT_FALLBACK, delta=0.05)
+        scanned = scan_pdf_page_images([page])[0]
+        self.assertEqual(scanned.shape, page.shape)
 
 
 if __name__ == "__main__":
