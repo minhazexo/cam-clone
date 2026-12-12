@@ -85,8 +85,8 @@
     /** Two vertical rules must overlap this much to protect a table grid. */
     verticalGridMinOverlapRatio: 0.12,
     verticalGridMinSpacingRatio: 0.07,
-    /** Share of the dominant mass trimmed from each side before the exact fit. */
-    trimQuantile: 0.005,
+    /** Small outlier trim; keep long connected graph/table axes near a component edge. */
+    trimQuantile: 0.001,
     /** A trim closer than this many cells keeps the untrimmed edge. */
     trimSnapCells: 1,
     /** Padding around the detected box (share of each dimension). */
