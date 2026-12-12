@@ -1,19 +1,18 @@
 # PDF pipelines
 
-There are three PDF-related flows. They share one idea — *render pages, scan
-each page, assemble uniform pages* — implemented twice (Python and browser)
-with matching defaults.
+The browser UI exposes three separate PDF tools. Legacy server PDF endpoints
+remain available for API compatibility, but no current browser page calls them.
 
-| Flow | Entry point | Where it runs | Progress |
+| Tool / API | Entry point | Where it runs | Progress |
 |---|---|---|---|
-| Server scan (sync) | `POST /api/scan-pdf` | server | none (single response) |
-| Server scan (job) | `POST /api/scan-pdf-start` + SSE | server | per page over SSE |
-| On-device scan | `/scan-pdf` page | browser | per page in the panel |
-| On-device auto-crop | `/auto-crop` page | browser | per page in the panel |
-| On-device booklet | `/booklet` page | browser | per page in the panel |
+| Scan PDF | `/scan-pdf` | browser | per page in the panel |
+| Auto Crop | `/auto-crop` | browser | per page in the panel |
+| Booklet 9-up | `/booklet` | browser | per page in the panel |
+| Legacy synchronous scan | `POST /api/scan-pdf` | server | none (single response) |
+| Legacy server scan job | `POST /api/scan-pdf-start` + SSE | server | per page over SSE |
 
-Both server flows call the same code
-(`rscan/services/pdf_scan_service.py`), so behaviour cannot drift between them.
+Both legacy server endpoints call the same code
+(`rscan/services/pdf_scan_service.py`), so their backend behaviour cannot drift.
 
 ## Server pipeline
 
@@ -201,7 +200,7 @@ Raster detection resolution affects only the crop rectangle and UI preview.
 For PDF input, the final page is embedded from the original PDF objects rather
 than rebuilt from the rendered canvas. For image input, PNG output is lossless
 relative to the decoded source pixels.
-## 9-up booklet (`/booklet` and `/scan-pdf` booklet mode)
+## 9-up booklet (`/booklet`)
 
 Both routes use the same source-preserving imposition pipeline. On `/scan-pdf`,
 enable **9-up A4 booklet mode** before choosing the PDF. That mode bypasses the
