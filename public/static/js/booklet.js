@@ -54,6 +54,10 @@ function init() {
 /** @param {File} file */
 async function handleFile(file) {
   if (!file || getState().busy) return;
+  if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name || "")) {
+    notifyError("Booklet 9-up accepts PDF files only.");
+    return;
+  }
   const state = getState();
   state.busy = true;
   showProcessingView();
