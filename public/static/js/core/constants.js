@@ -126,6 +126,30 @@ export const A4_PAGE = {
   landscape: [842, 595],
 };
 
+/** Blank border kept around content on an `a4-margin` page (short-side share). */
+export const A4_CONTENT_MARGIN_RATIO = 0.05;
+
+/**
+ * Auto Crop page (`/auto-crop`).
+ *
+ * Crops the blank paper around a page's real content (detected in
+ * `public/static/js/workers/crop-detect.js`, inside the scan worker) and
+ * re-lays the content out on a uniform A4 page with a margin, so pages keep
+ * their content size instead of being stretched to the sheet.
+ */
+export const AUTO_CROP = {
+  /** Margin around the content on the A4 sheet (matches `a4-margin`). */
+  marginRatio: A4_CONTENT_MARGIN_RATIO,
+  /** Render/worker settings: same DPI and caps as the full PDF profile. */
+  profile: {
+    ...PDF_PROFILES.full,
+    name: "autoCrop",
+    pageMode: "a4-margin",
+    drawBorder: false,
+    jpegQuality: 0.82,
+  },
+};
+
 /** Frame stroke width as a fraction of the page's short side (matches server). */
 export const PAGE_BORDER_STROKE_RATIO = 0.003;
 

@@ -1,0 +1,56 @@
+{% extends "layouts/base.html" %}
+
+{% block title %}RScan — Auto Crop to A4{% endblock %}
+{% block description %}RScan auto crop: cut the blank paper around the content of PDF pages and images, then place the content on a clean A4 page. Runs fully in your browser.{% endblock %}
+
+{% block content %}
+    <section class="upload-section" id="uploadSection">
+        <div class="hero">
+            <span class="eyebrow">edge-to-edge crop · A4 output · 100% in your browser</span>
+            <h1 class="hero-title">Cut the empty paper, <span class="grad-text">keep the content</span></h1>
+            <p class="hero-sub">Every page is measured for its real content — text, photos, tables — the blank border is removed, and the content is placed neatly on an A4 sheet.</p>
+
+            {# Page contract (static/js/autocrop.js): uploadZone, fileInput, btnAutoCrop, engineStatus #}
+            <div class="upload-zone" id="uploadZone">
+                <div class="upload-icon" aria-hidden="true">
+                    <svg viewBox="0 0 64 64" fill="none"><path d="M10 10h22v22H10z" stroke="currentColor" stroke-width="2.5" stroke-dasharray="4 3"/><path d="M24 24h30v30H24z" stroke="currentColor" stroke-width="2.5"/><path d="M30 32h18M30 40h18M30 48h10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+                </div>
+                <p class="upload-subtitle">Drop a PDF or images here, or click to browse</p>
+                <p class="upload-formats">PDF · JPG · PNG · BMP · TIFF · WebP</p>
+                <p class="local-note" id="engineStatus" role="status"><span aria-hidden="true">&#9679;</span> Loading scan engine…</p>
+                <input type="file" id="fileInput" multiple accept=".pdf,.jpg,.jpeg,.png,.bmp,.tif,.tiff,.webp" hidden>
+                <div class="upload-buttons">
+                    <button class="btn btn-primary" id="btnAutoCrop" type="button" disabled>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 2v4M2 6h4M18 22v-4M22 18h-4"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
+                        Auto Crop to A4
+                    </button>
+                </div>
+                <div class="upload-options">
+                    <label for="cleanBackgroundToggle">
+                        <input type="checkbox" id="cleanBackgroundToggle" checked>
+                        Clean white paper (best for text documents)
+                    </label>
+                </div>
+            </div>
+
+            <ul class="trust-row" aria-label="Highlights">
+                <li><strong>No upload</strong><span>file never leaves device</span></li>
+                <li><strong>Edge to edge</strong><span>content box detected per page</span></li>
+                <li><strong>A4 out</strong><span>content centred with a margin</span></li>
+                <li><strong>No stretch</strong><span>content keeps its shape</span></li>
+            </ul>
+        </div>
+    </section>
+
+    {% include "partials/processing_panel.html" %}
+    {% include "partials/results_panel.html" %}
+{% endblock %}
+
+{% block scripts %}
+    <!--
+      Auto-crop flow: pdf.js render -> /static/js/workers/scan-worker-v2.js
+      (mode "crop"; detection in /static/js/workers/crop-detect.js) ->
+      pdf-lib assembly on A4 with a margin.
+    -->
+    <script src="/static/js/autocrop.js" type="module"></script>
+{% endblock %}

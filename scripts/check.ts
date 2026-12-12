@@ -19,9 +19,12 @@ const required = [
   "public/static/js/workers/scan-worker.js",
   "public/static/js/workers/scan-worker-v2.js",
   "public/static/js/workers/scan-geometry.js",
+  "public/static/js/workers/crop-detect.js",
   // Page entrypoints (ES modules imported by the templates)
   "public/static/js/app.js",
   "public/static/js/scanpdf.js",
+  "public/static/js/autocrop.js",
+  "public/static/js/booklet.js",
 ];
 
 let missing = 0;

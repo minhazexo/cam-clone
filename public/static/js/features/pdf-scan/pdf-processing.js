@@ -65,16 +65,19 @@ export function planPageChunks(total, size) {
 }
 
 /**
- * Enhance one canvas in place through the worker.
+ * Post one canvas to a worker and put the returned pixels somewhere.
+ *
+ * The reply may have different dimensions than the request (the crop path
+ * returns a smaller canvas), so the target canvas is created when needed.
+ * `inPlace` keeps the legacy behaviour of the scan path (same canvas back).
  *
  * @param {HTMLCanvasElement} canvas
  * @param {Worker} worker
- * @param {string} [mode] `"flat"` runs the photometry-only path (rendered PDF
- *        pages, which are already rectified); omitted runs the full photo
- *        pipeline. The light fallback worker ignores it.
- * @returns {Promise<HTMLCanvasElement>} the same canvas, with scanned pixels
+ * @param {object} message worker request (without pixels)
+ * @param {boolean} inPlace write back into `canvas`
+ * @returns {Promise<HTMLCanvasElement>}
  */
-export function enhanceCanvas(canvas, worker, mode) {
+function runWorker(canvas, worker, message, inPlace) {
   return new Promise((resolve, reject) => {
     if (!worker) {
       reject(new EngineUnavailableError("Scan worker pool ran out of workers for this page."));
@@ -111,8 +114,16 @@ export function enhanceCanvas(canvas, worker, mode) {
         reject(new EngineUnavailableError("Worker returned invalid data."));
         return;
       }
+      let target = canvas;
+      let targetContext = context;
+      if (!inPlace && (data.width !== canvas.width || data.height !== canvas.height)) {
+        target = document.createElement("canvas");
+        target.width = data.width;
+        target.height = data.height;
+        targetContext = target.getContext("2d");
+      }
       try {
-        context.putImageData(
+        targetContext.putImageData(
           new ImageData(new Uint8ClampedArray(data.pixels), data.width, data.height),
           0,
           0,
@@ -121,7 +132,7 @@ export function enhanceCanvas(canvas, worker, mode) {
         reject(error);
         return;
       }
-      resolve(canvas);
+      resolve(target);
     };
 
     worker.onerror = () => {
@@ -131,17 +142,48 @@ export function enhanceCanvas(canvas, worker, mode) {
     };
 
     try {
-      const message = {
+      const request = {
         width: canvas.width,
         height: canvas.height,
         pixels: imageData.data.buffer,
       };
-      if (mode) message.mode = mode;
-      worker.postMessage(message, [imageData.data.buffer]);
+      if (message.mode) request.mode = message.mode;
+      if (message.clean !== undefined) request.clean = message.clean;
+      worker.postMessage(request, [imageData.data.buffer]);
     } catch (error) {
       reject(error);
     }
   });
+}
+
+/**
+ * Enhance one canvas in place through the worker.
+ *
+ * @param {HTMLCanvasElement} canvas
+ * @param {Worker} worker
+ * @param {string} [mode] `"flat"` runs the photometry-only path (rendered PDF
+ *        pages, which are already rectified); omitted runs the full photo
+ *        pipeline. The light fallback worker ignores it.
+ * @returns {Promise<HTMLCanvasElement>} the same canvas, with scanned pixels
+ */
+export function enhanceCanvas(canvas, worker, mode) {
+  return runWorker(canvas, worker, { mode }, true);
+}
+
+/**
+ * Crop the blank paper around a page's content (Auto Crop page).
+ *
+ * Returns a NEW canvas whose size is the detected content box, so callers must
+ * not assume the input canvas keeps its dimensions.
+ *
+ * @param {HTMLCanvasElement} canvas rendered page or decoded image
+ * @param {Worker} worker full (v2) scan worker
+ * @param {{clean?: boolean}} [options] `clean` runs the photometry pass on the
+ *        cropped result (white paper, dark ink)
+ * @returns {Promise<HTMLCanvasElement>} the cropped canvas
+ */
+export function cropCanvas(canvas, worker, options = {}) {
+  return runWorker(canvas, worker, { mode: "crop", clean: options.clean === true }, false);
 }
 
 /**

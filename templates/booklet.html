@@ -1,0 +1,49 @@
+{% extends "layouts/base.html" %}
+
+{% block title %}RScan — 9-up Booklet (front 9 / back 9){% endblock %}
+{% block description %}RScan booklet layout: place PDF pages 9 per A4 side, front and back, so a flipped sheet reads in order. Runs fully in your browser and keeps the original ink.{% endblock %}
+
+{% block content %}
+    <section class="upload-section" id="uploadSection">
+        <div class="hero">
+            <span class="eyebrow">9 pages per A4 side · front &amp; back · original ink kept</span>
+            <h1 class="hero-title">Front 9 / back 9, <span class="grad-text">one sheet at a time</span></h1>
+            <p class="hero-sub">This tool only lays pages out. It does not scan or darken them — the ink, contrast and colour stay exactly as in your file.</p>
+
+            {# Page contract (static/js/booklet.js): uploadZone, fileInput, btnBooklet #}
+            <div class="upload-zone" id="uploadZone">
+                <div class="upload-icon" aria-hidden="true">
+                    <svg viewBox="0 0 64 64" fill="none"><rect x="10" y="6" width="44" height="52" rx="3" stroke="currentColor" stroke-width="2.5"/><path d="M25 6v52M40 6v52M10 23h44M10 40h44" stroke="currentColor" stroke-width="2"/><path d="M33 2v8" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+                </div>
+                <p class="upload-subtitle">Drop a PDF here, or click to browse</p>
+                <p class="upload-formats">Supports: PDF (local cap 250&nbsp;MB / 250 pages)</p>
+                <p class="local-note" role="status"><span aria-hidden="true">&#9679;</span> Runs in your browser — no engine download</p>
+                <input type="file" id="fileInput" accept=".pdf" hidden>
+                <div class="upload-buttons">
+                    <button class="btn btn-primary" id="btnBooklet" type="button">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="2" width="18" height="20" rx="2"/><path d="M9 2v20M15 2v20M3 8h18M3 14h18"/></svg>
+                        Build 9-up Booklet
+                    </button>
+                </div>
+            </div>
+
+            <ul class="trust-row" aria-label="Highlights">
+                <li><strong>No upload</strong><span>file never leaves device</span></li>
+                <li><strong>No re-scan</strong><span>ink stays as it is</span></li>
+                <li><strong>Flip pairing</strong><span>odd page backs onto the next even</span></li>
+                <li><strong>A4 out</strong><span>one sheet per 9 pages, front and back</span></li>
+            </ul>
+        </div>
+    </section>
+
+    {% include "partials/processing_panel.html" %}
+    {% include "partials/results_panel.html" %}
+{% endblock %}
+
+{% block scripts %}
+    <!--
+      Booklet flow: pdf.js render -> drawn into a 3x3 sheet canvas ->
+      pdf-lib assembly. No scan worker runs here, so the pages keep their ink.
+    -->
+    <script src="/static/js/booklet.js" type="module"></script>
+{% endblock %}

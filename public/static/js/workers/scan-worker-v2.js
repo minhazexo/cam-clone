@@ -2,12 +2,18 @@
 if (typeof importScripts === 'function') {
   importScripts('/static/vendor/opencv.js');
   importScripts('/static/js/workers/scan-geometry.js');
+  importScripts('/static/js/workers/crop-detect.js');
 }
 // Geometry module: worker global (importScripts order above) or Node harness
 // (sets globalThis.RScanGeometry before requiring this file).
 function GEO() {
   if (typeof RScanGeometry !== 'undefined') return RScanGeometry;
   throw new Error('scan-geometry.js not loaded');
+}
+// Content-box detector for `mode: 'crop'` (worker global or Node harness).
+function CROP() {
+  if (typeof RScanCropDetect !== 'undefined') return RScanCropDetect;
+  throw new Error('crop-detect.js not loaded');
 }
 
 /* Step 2 photometry port of RScan/Python/scan/auto_scan.py — same math, same constants.
@@ -276,6 +282,198 @@ function pyRound(x) {
 
 var REF_ASPECT_FALLBACK = 893.0 / 1263.0;
 
+// Auto-crop page (mode 'crop'): cut the blank paper around the content and
+// optionally clean the paper. Detection is pure JS (crop-detect.js) so it is
+// unit-tested outside the browser. `clean` is off by default: crop only, keep
+// the original tones.
+//
+// Cleanup for this page is a *division* flatten (out = px * 255 / local mean),
+// NOT the scan photometry: the photometry's chroma boost and black-point
+// stretch turn phone-camera noise into coloured speckles, and its 101px window
+// leaves uneven paper. Division maps smooth paper (and a smooth desk around
+// it) to white while leaving ink dark, so it also improves detection.
+function flattenPaper(src, ksize) {
+  if (ksize === undefined || ksize === null) {
+    ksize = oddKernel(Math.min(src.rows, src.cols));
+  }
+  if (ksize % 2 === 0) ksize += 1;
+  var bg = new cv.Mat();
+  var f = new cv.Mat();
+  var b = new cv.Mat();
+  var out = new cv.Mat();
+  try {
+    cv.blur(src, bg, new cv.Size(ksize, ksize));
+    src.convertTo(f, cv.CV_32FC3);
+    bg.convertTo(b, cv.CV_32FC3);
+    var fd = f.data32F;
+    var bd = b.data32F;
+    for (var i = 0; i < fd.length; i += 3) {
+      var r = fd[i] * (255 / Math.max(8, bd[i]));
+      var g = fd[i + 1] * (255 / Math.max(8, bd[i + 1]));
+      var bl = fd[i + 2] * (255 / Math.max(8, bd[i + 2]));
+      fd[i] = r > 255 ? 255 : r;
+      fd[i + 1] = g > 255 ? 255 : g;
+      fd[i + 2] = bl > 255 ? 255 : bl;
+      // Paper goes white with a colour cast left over (warm lamp, camera
+      // white balance): fade bright pixels towards their own luma. Dark ink
+      // (text, pen) keeps its colour.
+      var l = (fd[i] * 77 + fd[i + 1] * 150 + fd[i + 2] * 29) / 256;
+      var t = (l - 150) / 70;
+      if (t <= 0) continue;
+      if (t > 1) t = 1;
+      fd[i] += (l - fd[i]) * t;
+      fd[i + 1] += (l - fd[i + 1]) * t;
+      fd[i + 2] += (l - fd[i + 2]) * t;
+    }
+    f.convertTo(out, cv.CV_8UC3);
+    return out;
+  } finally {
+    bg.delete();
+    f.delete();
+    b.delete();
+  }
+}
+
+function rgbaOfRgb(rgb, w, h) {
+  var out = new Uint8ClampedArray(w * h * 4);
+  for (var p = 0, q = 0; p < rgb.length; p += 3, q += 4) {
+    out[q] = rgb[p];
+    out[q + 1] = rgb[p + 1];
+    out[q + 2] = rgb[p + 2];
+    out[q + 3] = 255;
+  }
+  return out;
+}
+
+function rgbOfRgba(bytes, w, h) {
+  var rgb = new Uint8Array(w * h * 3);
+  for (var p = 0, q = 0; q < bytes.length; p += 3, q += 4) {
+    rgb[p] = bytes[q];
+    rgb[p + 1] = bytes[q + 1];
+    rgb[p + 2] = bytes[q + 2];
+  }
+  return rgb;
+}
+
+/** Copy one detected box out of an RGB buffer. */
+function cropRgb(rgb, w, box) {
+  var cw = box.width, ch = box.height;
+  var out = new Uint8Array(cw * ch * 3);
+  for (var y = 0; y < ch; y++) {
+    var src = ((box.y + y) * w + box.x) * 3;
+    out.set(rgb.subarray(src, src + cw * 3), y * cw * 3);
+  }
+  return out;
+}
+
+/** Value at quantile `q` (0..1) of an 8-bit buffer histogram. */
+function percentileOf(data, q) {
+  var hist = new Int32Array(256);
+  var i;
+  for (i = 0; i < data.length; i++) hist[data[i]]++;
+  var target = data.length * q;
+  var seen = 0;
+  for (i = 0; i < 256; i++) {
+    seen += hist[i];
+    if (seen >= target) return i;
+  }
+  return 255;
+}
+
+// Paint long straight lines out of the frame.
+//
+// The photographed sheet keeps a dark border line, a shadow crease and the
+// spiral binding; the old scan frame is a line too. Those lines cross the paper
+// gap between the sheet and the next page and glue the two ink profiles
+// together, so the content box grew over the neighbouring page. A Hough pass
+// finds the straight runs (a pen stroke never forms one) and their pixels are
+// replaced with paper.
+function blankLongLines(rgb, w, h) {
+  var src = cv.matFromArray(h, w, cv.CV_8UC3, rgb);
+  var gray = new cv.Mat();
+  var blur = new cv.Mat();
+  var edges = new cv.Mat();
+  var mask = null;
+  var lines = null;
+  try {
+    cv.cvtColor(src, gray, cv.COLOR_RGB2GRAY);
+    cv.GaussianBlur(gray, blur, new cv.Size(5, 5), 0);
+    cv.Canny(blur, edges, 40, 120);
+    lines = new cv.Mat();
+    var minLen = Math.max(20, Math.round(Math.min(w, h) * 0.18));
+    cv.HoughLinesP(edges, lines, 1, Math.PI / 180, 60, minLen, 10);
+    mask = new cv.Mat.zeros(h, w, cv.CV_8UC1);
+    var data = lines.data32S;
+    var found = 0;
+    for (var i = 0; i + 3 < data.length; i += 4) {
+      var x1 = data[i], y1 = data[i + 1], x2 = data[i + 2], y2 = data[i + 3];
+      var dx = Math.abs(x2 - x1), dy = Math.abs(y2 - y1);
+      // Sheet borders are near-vertical or near-horizontal; anything else is
+      // a stroke or a shadow, which must stay.
+      if (dx > dy * 2) {
+        cv.line(mask, new cv.Point(x1, y1), new cv.Point(x2, y2), new cv.Scalar(255), 5);
+        found++;
+      } else if (dy > dx * 2) {
+        cv.line(mask, new cv.Point(x1, y1), new cv.Point(x2, y2), new cv.Scalar(255), 5);
+        found++;
+      }
+    }
+    if (!found) return rgb;
+    var paper = percentileOf(gray.data, 0.75);
+    var m = mask.data;
+    for (var p = 0, q = 0; q < m.length; p += 3, q += 1) {
+      if (!m[q]) continue;
+      rgb[p] = paper;
+      rgb[p + 1] = paper;
+      rgb[p + 2] = paper;
+    }
+    return rgb;
+  } finally {
+    [src, gray, blur, edges, mask, lines].forEach(function (mat) {
+      try { if (mat && !mat.isDeleted()) mat.delete(); } catch (e) { /*noop*/ }
+    });
+  }
+}
+
+function cropPage(rgba, w, h, clean) {
+  var bytes = rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba);
+  if (bytes.length !== w * h * 4) {
+    throw new Error('cropPage: expected ' + (w * h * 4) + ' bytes, got ' + bytes.length);
+  }
+  var rgb = rgbOfRgba(bytes, w, h);
+
+  // The sheet border line, its shadow crease, the old scan frame and the
+  // spiral binding are long straight lines. They cross the paper gap between
+  // the sheet and the next page and glue the two ink masses together, so
+  // they are painted out before the content box is measured.
+  blankLongLines(rgb, w, h);
+
+  // Detect on the original tones: the clean flatten is for the output look,
+  // and its local-mean division can make neighbouring paper and pen look
+  // alike, which would confuse the box.
+  var box = CROP().detectContentBox(rgbaOfRgb(rgb, w, h), w, h);
+
+  if (clean) {
+    var srcMat = cv.matFromArray(h, w, cv.CV_8UC3, rgb);
+    var flat = null;
+    try {
+      flat = flattenPaper(srcMat);
+      rgb = new Uint8Array(flat.data);
+    } finally {
+      srcMat.delete();
+      if (flat) flat.delete();
+    }
+  }
+
+  var cropped = cropRgb(rgb, w, box);
+  return {
+    data: rgbaOfRgb(cropped, box.width, box.height),
+    width: box.width,
+    height: box.height,
+    sharpness: 0
+  };
+}
+
 // Full page pipeline (auto_scan.scan_photo_to_reference with output_scale=1.0,
 // trim=true, reframe=true; SIFT template path skipped — stubbed null in
 // geometry, matching reality with no reference asset). Returns RGBA + stats.
@@ -360,9 +558,15 @@ if (typeof importScripts === 'function') {
     try {
       // Rendered PDF pages are already rectified: geometry would warp/crop
       // them per page. `flat` keeps the photometry gain and the canvas.
-      var res = msg.mode === 'flat'
-        ? processImage(new Uint8Array(msg.pixels), msg.width, msg.height)
-        : processPage(new Uint8Array(msg.pixels), msg.width, msg.height);
+      // `crop` cuts the blank paper around the content (Auto Crop page).
+      var res;
+      if (msg.mode === 'crop') {
+        res = cropPage(new Uint8Array(msg.pixels), msg.width, msg.height, msg.clean === true);
+      } else if (msg.mode === 'flat') {
+        res = processImage(new Uint8Array(msg.pixels), msg.width, msg.height);
+      } else {
+        res = processPage(new Uint8Array(msg.pixels), msg.width, msg.height);
+      }
       self.postMessage(
         { width: res.width, height: res.height, pixels: res.data.buffer, stats: { sharpness: res.sharpness } },
         [res.data.buffer]
@@ -377,6 +581,8 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     processImage: processImage,
     processPage: processPage,
+    cropPage: cropPage,
+    flattenPaper: flattenPaper,
     enhanceReferenceLook: enhanceReferenceLook,
     highPassFlatten: highPassFlatten,
     whitePointStretch: whitePointStretch,

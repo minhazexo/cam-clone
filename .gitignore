@@ -35,6 +35,8 @@ test image output after scanning/
 IMG-*.jpg
 verification-report.txt
 pdf files/
+# Local test PDFs — GitHub rejects pushes containing files over 100 MB
+tests/*.pdf
 .venv/
 
 # ── Local scratch files ──────────────────────────────────────────────────

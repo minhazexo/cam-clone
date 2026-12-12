@@ -105,6 +105,30 @@ class HealthAndPagesTest(RScanAppTestCase):
                        "js/scanpdf.js", "vendor/runtime.js"):
             self.assertIn(marker, html)
 
+    def test_auto_crop_page_renders_the_shell(self):
+        response = self.client.get("/auto-crop")
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        for marker in ("engineStatus", "btnAutoCrop", "uploadZone", "fileInput",
+                       "cleanBackgroundToggle", "js/autocrop.js", "vendor/runtime.js"):
+            self.assertIn(marker, html)
+
+    def test_booklet_page_renders_the_shell(self):
+        response = self.client.get("/booklet")
+        html = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        for marker in ("btnBooklet", "uploadZone", "fileInput",
+                       "js/booklet.js", "vendor/runtime.js"):
+            self.assertIn(marker, html)
+        # The layout tool must not carry the scan page's ink/enhancement option.
+        self.assertNotIn("impositionToggle", html)
+
+    def test_scan_pdf_page_has_no_booklet_option(self):
+        # The 9-up layout lives on /booklet now; the scan page must not darken
+        # pages just to impose them.
+        html = self.client.get("/scan-pdf").get_data(as_text=True)
+        self.assertNotIn("impositionToggle", html)
+
     def test_unknown_api_route_answers_json(self):
         response = self.client.get("/api/does-not-exist")
         self.assertEqual(response.status_code, 404)

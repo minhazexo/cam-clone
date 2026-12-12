@@ -1,0 +1,167 @@
+/**
+ * Unit tests for the Auto Crop content-box detector (bun test).
+ *
+ * `crop-detect.js` is pure JS (no OpenCV), so the exact behaviour of the
+ * `/auto-crop` page can be tested outside the browser: paper estimation, the
+ * frame skip, the noise guard and the colour rule.
+ *
+ * Run: bun test tests/js
+ */
+
+import { describe, expect, test } from "bun:test";
+
+import { AUTO_CROP } from "../../public/static/js/core/constants.js";
+import cropDetect from "../../public/static/js/workers/crop-detect.js";
+
+const { detectContentBox } = cropDetect;
+
+const WHITE = 255;
+
+/** A blank RGBA page (opaque white by default). */
+function blankPage(width, height, value = WHITE) {
+  const pixels = new Uint8Array(width * height * 4);
+  for (let i = 0; i < pixels.length; i += 4) {
+    pixels[i] = value;
+    pixels[i + 1] = value;
+    pixels[i + 2] = value;
+    pixels[i + 3] = 255;
+  }
+  return pixels;
+}
+
+/** Fill an inclusive rectangle with one colour. */
+function fillRect(pixels, width, x0, y0, x1, y1, r, g, b) {
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const i = (y * width + x) * 4;
+      pixels[i] = r;
+      pixels[i + 1] = g;
+      pixels[i + 2] = b;
+    }
+  }
+}
+
+describe("detectContentBox", () => {
+  test("crops to the content block with a small padding", () => {
+    const width = 400;
+    const height = 500;
+    const pixels = blankPage(width, height);
+    fillRect(pixels, width, 80, 120, 319, 379, 20, 20, 20);
+
+    const box = detectContentBox(pixels, width, height);
+
+    expect(box.cropped).toBe(true);
+    // Content is padded by ~0.5% of each side, so the box is a little larger.
+    expect(box.x).toBeLessThanOrEqual(80);
+    expect(box.y).toBeLessThanOrEqual(120);
+    expect(box.x + box.width).toBeGreaterThanOrEqual(320);
+    expect(box.y + box.height).toBeGreaterThanOrEqual(380);
+    expect(box.width).toBeLessThan(280);
+    expect(box.height).toBeLessThan(300);
+  });
+
+  test("returns the whole page when the content is already full-bleed", () => {
+    const width = 300;
+    const height = 400;
+    const pixels = blankPage(width, height, 40);
+
+    const box = detectContentBox(pixels, width, height);
+
+    expect(box.cropped).toBe(false);
+    expect([box.x, box.y, box.width, box.height]).toEqual([0, 0, width, height]);
+  });
+
+  test("ignores a thin scan frame around the page", () => {
+    const width = 400;
+    const height = 500;
+    const pixels = blankPage(width, height);
+    // A 2 px black frame, like the one a previous scan draws.
+    fillRect(pixels, width, 0, 0, width - 1, 1, 0, 0, 0);
+    fillRect(pixels, width, 0, height - 2, width - 1, height - 1, 0, 0, 0);
+    fillRect(pixels, width, 0, 0, 1, height - 1, 0, 0, 0);
+    fillRect(pixels, width, width - 2, 0, width - 1, height - 1, 0, 0, 0);
+    fillRect(pixels, width, 100, 150, 299, 349, 25, 25, 25);
+
+    const box = detectContentBox(pixels, width, height);
+
+    expect(box.cropped).toBe(true);
+    expect(box.x).toBeGreaterThanOrEqual(90);
+    expect(box.y).toBeGreaterThanOrEqual(140);
+    expect(box.x + box.width).toBeLessThanOrEqual(310);
+    expect(box.y + box.height).toBeLessThanOrEqual(360);
+  });
+
+  test("ignores a frame that sits inside a blank margin", () => {
+    const width = 400;
+    const height = 500;
+    const pixels = blankPage(width, height);
+    // Real PDF page images keep a few blank pixels outside a dark border;
+    // that gap used to hide the frame and kept the box on the whole page.
+    const off = 3;
+    fillRect(pixels, width, off, off, width - 1 - off, off + 1, 0, 0, 0);
+    fillRect(pixels, width, off, height - 2 - off, width - 1 - off, height - 1 - off, 0, 0, 0);
+    fillRect(pixels, width, off, off, off + 1, height - 1 - off, 0, 0, 0);
+    fillRect(pixels, width, width - 2 - off, off, width - 1 - off, height - 1 - off, 0, 0, 0);
+    fillRect(pixels, width, 100, 150, 299, 349, 25, 25, 25);
+
+    const box = detectContentBox(pixels, width, height);
+
+    expect(box.cropped).toBe(true);
+    expect(box.x).toBeGreaterThanOrEqual(90);
+    expect(box.y).toBeGreaterThanOrEqual(140);
+    expect(box.x + box.width).toBeLessThanOrEqual(310);
+    expect(box.y + box.height).toBeLessThanOrEqual(360);
+  });
+
+  test("does not crop a page that only holds a tiny speck", () => {
+    const width = 400;
+    const height = 500;
+    const pixels = blankPage(width, height);
+    fillRect(pixels, width, 200, 250, 202, 252, 0, 0, 0);
+
+    const box = detectContentBox(pixels, width, height);
+
+    expect(box.cropped).toBe(false);
+  });
+
+  test("counts saturated colour even when it is as bright as the paper", () => {
+    const width = 400;
+    const height = 500;
+    const pixels = blankPage(width, height);
+    // Luma ~243 (above the ink threshold) but clearly coloured.
+    fillRect(pixels, width, 60, 80, 339, 419, 255, 245, 200);
+
+    const box = detectContentBox(pixels, width, height);
+
+    expect(box.cropped).toBe(true);
+    expect(box.width).toBeLessThan(width);
+  });
+
+  test("works on a grey page: paper is estimated, not assumed to be white", () => {
+    const width = 400;
+    const height = 500;
+    const pixels = blankPage(width, height, 220);
+    fillRect(pixels, width, 50, 60, 349, 439, 30, 30, 30);
+
+    const box = detectContentBox(pixels, width, height);
+
+    expect(box.cropped).toBe(true);
+    expect(box.background).toBeGreaterThan(200);
+    expect(box.width).toBeLessThan(width);
+  });
+
+  test("rejects an undersized pixel buffer", () => {
+    expect(() => detectContentBox(new Uint8Array(16), 10, 10))
+      .toThrow(/expected 400 bytes/);
+  });
+});
+
+describe("auto-crop profile", () => {
+  test("outputs A4 pages with a margin and no frame", () => {
+    expect(AUTO_CROP.profile.pageMode).toBe("a4-margin");
+    expect(AUTO_CROP.profile.drawBorder).toBe(false);
+    expect(AUTO_CROP.profile.renderDpi).toBe(200);
+    expect(AUTO_CROP.marginRatio).toBeGreaterThan(0);
+    expect(AUTO_CROP.marginRatio).toBeLessThan(0.2);
+  });
+});

@@ -9,6 +9,8 @@ with matching defaults.
 | Server scan (sync) | `POST /api/scan-pdf` | server | none (single response) |
 | Server scan (job) | `POST /api/scan-pdf-start` + SSE | server | per page over SSE |
 | On-device scan | `/scan-pdf` page | browser | per page in the panel |
+| On-device auto-crop | `/auto-crop` page | browser | per page in the panel |
+| On-device booklet | `/booklet` page | browser | per page in the panel |
 
 Both server flows call the same code
 (`rscan/services/pdf_scan_service.py`), so behaviour cannot drift between them.
@@ -151,6 +153,74 @@ differ, but the *layout* matches:
 * same JPEG quality default on the `/scan-pdf` path.
 
 If you change one side, change the other and re-check a rendered page.
+
+## Auto-crop to A4 (`/auto-crop`)
+
+A different job from scanning: the input is already legible (a PDF or an
+image), but each page carries blank paper around its real content. The page
+cuts that paper and re-lays the content on A4.
+
+```
+PDF / image
+  → pdf.js render (AUTO_CROP.profile: 200 DPI + the full profile's caps)
+     or image decode into the same pixel budget
+  → scan worker `mode: "crop"`
+       · optional flattenPaper (`clean: true`): divide by a large-window blur
+         so paper and desk go white, then fade bright paper to neutral
+         (no chroma boost, no black-point stretch: phone noise stays grey)
+       · crop-detect.js: content box (pure JS, unit-tested), on the flattened
+         pixels when `clean` is on
+  → pdf-export.js `pageMode: "a4-margin"`: A4, aspect-fit inside a 5% margin,
+     centred, no frame
+```
+
+`crop-detect.js` (`public/static/js/workers/`) is the whole geometry of this
+flow:
+
+* paper is the bright percentile of the page's outer 2% ring, so a grey-ish
+  scan is split from its darker content instead of being treated as content;
+* content is anything clearly darker than the paper **or** saturated in colour
+  (photos and coloured stamps survive);
+* a long, thin, dense line inside the outer 3% band is skipped, so the black
+  frame a previous scan drew — or the dark border a page image keeps, even
+  with a few blank pixels outside it — cannot block the crop. Everything from
+  the page edge to the far side of the line is dropped. A full-bleed page is
+  not skipped because its dense run is thicker than 1.2%;
+* the detected box is padded by 0.5% and abandoned (whole page kept) when it
+  would cover less than 1% of the page, so dust cannot crop a page to a speck.
+
+`a4-margin` is `a4` plus a margin: the same orientation match and centring,
+but the fit is computed against the page minus `A4_CONTENT_MARGIN_RATIO`
+(5% of the short side). `a4` keeps margin 0, so existing output is unchanged.
+
+Both the PDF and the image-batch entry points share one pipeline
+(`features/auto-crop/auto-crop-scan.js`), including the pool scheduling and
+the engine-fault retry used by the on-device scan. The page requires the full
+(v2) worker: the light fallback worker has no crop mode.
+
+## 9-up booklet (`/booklet`)
+
+A layout-only tool, deliberately separate from the scan flow: it places pages
+9 per A4 side (front and back) and never runs the scan worker, so the pages
+keep their own ink, contrast and colour. Re-scanning to get the layout was the
+old behaviour, and it darkened every page as a side effect.
+
+```
+pdf.js render (one page at a time, ~150 DPI)
+  → drawn into cell 0..8 of a white A4 sheet canvas (aspect-fit, centred)
+  → FRONT sheet = IMPOSITION_FRONT cells, BACK sheet = IMPOSITION_BACK cells
+  → one JPEG per sheet → pdf-lib A4 portrait page, no frame
+```
+
+A group is 18 source pages (`IMPOSITION_GROUP`). FRONT holds the odd pages
+1, 3, 5 … and BACK holds 6, 4, 2, … so that flipping the sheet horizontally
+puts an odd page and its next even page on the two sides
+(`impositionBackIndex`, tested in `tests/js/imposition.test.js`). A partial
+last group leaves the missing cells blank.
+
+Only one rendered page is alive at a time: each page is drawn into the sheet
+and freed before the next render, so memory stays flat for long documents.
+The page needs no WASM engine, so it opens and runs immediately.
 
 ## Failure modes
 

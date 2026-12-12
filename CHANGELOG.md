@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — 9-up booklet page (`/booklet`)
+
+The front-9 / back-9 layout used to be a checkbox on `/scan-pdf`, so getting
+the layout also re-scanned every page and darkened its ink. It is now its own
+page and a pure layout step.
+
+- **Layout only.** `features/pdf-scan/booklet-scan.js` renders each page with
+  pdf.js and draws it straight into one cell of a white A4 sheet; no scan
+  worker runs, so ink, contrast and colour stay as they are in the file.
+- **Front/back pairing unchanged** (`IMPOSITION_FRONT` / `IMPOSITION_BACK` /
+  `impositionBackIndex`), one sheet per 9 pages, blank cells for a partial
+  last group.
+- **Removed from `/scan-pdf`:** the `impositionToggle` checkbox and the
+  imposition branch in `on-device-pdf-scan.js` / `appendImpositionSheet`.
+- **Page**: `templates/booklet.html`, `public/static/js/booklet.js`,
+  `GET /booklet`, nav/footer links, `bun run check` entry and page-shell tests.
+
+### Fixed — Auto Crop on photographed pages
+
+- **Frame detection no longer needs the border at pixel 0.** A PDF page image
+  often keeps a few blank pixels outside its dark border. The old skip only
+  looked at index 0, so it found no frame and every page kept its full frame
+  and its dark margin — the crop did nothing. The skip now searches the whole
+  outer band.
+- **Cleaning no longer amplifies camera noise.** The crop path used the scan
+  photometry (chroma boost + black-point stretch), which turned phone-camera
+  noise into coloured speckles. It now whitens the paper with a large-window
+  division flatten and fades bright paper to neutral, keeping ink colour.
+
+### Added — Auto Crop to A4 page (`/auto-crop`)
+
+A new on-device page that removes the blank paper around the content of a PDF
+page (or an image) and places the content neatly on a uniform A4 sheet.
+
+- **Content box detection** (`public/static/js/workers/crop-detect.js`, pure JS
+  so it is unit-tested under bun): paper colour from the outer ring, content =
+  darker than the paper or saturated colour, thin full-span frames skipped
+  (also when the frame sits inside a blank margin), 0.5% padding, noise guard
+  below 1% page area.
+- **Worker crop mode** (`mode: "crop"` in `scan-worker-v2.js`): crops to the
+  detected box and optionally whitens the paper with a division flatten
+  (`flattenPaper`), which keeps ink colour and does not amplify noise. The
+  photo and PDF-scan modes are untouched.
+- **A4 with a margin** (`pageMode: "a4-margin"` in `pdf-export.js`): content
+  aspect-fit inside a 5% margin and centred; `a4` output is unchanged.
+- **Page + pipeline**: `templates/auto_crop.html`,
+  `public/static/js/autocrop.js`, `features/auto-crop/auto-crop-scan.js`,
+  `GET /auto-crop`, nav/footer links, and a page-shell integration test.
+
 ### Fixed — PDF scans moved the text around
 
 Scanning a PDF produced good contrast but the text looked displaced: lines sat

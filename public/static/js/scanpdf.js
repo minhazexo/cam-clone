@@ -109,9 +109,8 @@ async function handleFile(file) {
   setScanButtonEnabled(false);
 
   try {
-    const imposition = Boolean($("impositionToggle")?.checked);
     const { bytes, pageImages } = await runOnDevicePdfScan(
-      file, pageLimit, panel, PDF_PROFILES.full, imposition,
+      file, pageLimit, panel, PDF_PROFILES.full,
     );
     const blobUrl = setLocalPdfBlob(new Blob([bytes], { type: "application/pdf" }));
     const downloadName =

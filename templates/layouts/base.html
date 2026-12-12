@@ -28,6 +28,8 @@
         <nav class="nav" aria-label="Primary">
             <a class="nav-link {% if active_page == 'images' %}active{% endif %}" href="/"{% if active_page == 'images' %} aria-current="page"{% endif %}>Scan Images</a>
             <a class="nav-link {% if active_page == 'pdf' %}active{% endif %}" href="/scan-pdf"{% if active_page == 'pdf' %} aria-current="page"{% endif %}>Scan PDF</a>
+            <a class="nav-link {% if active_page == 'auto-crop' %}active{% endif %}" href="/auto-crop"{% if active_page == 'auto-crop' %} aria-current="page"{% endif %}>Auto Crop</a>
+            <a class="nav-link {% if active_page == 'booklet' %}active{% endif %}" href="/booklet"{% if active_page == 'booklet' %} aria-current="page"{% endif %}>Booklet 9-up</a>
         </nav>
         <p class="tagline">{{ tagline|default('Smart Document Scanner — Like CamScanner') }}</p>
     </div>

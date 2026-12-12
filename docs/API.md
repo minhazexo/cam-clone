@@ -14,6 +14,8 @@ goes to the server log (`rscan.web.app_factory` handles the mapping).
 |---|---|---|
 | `/` | GET | HTML: image scan + server PDF scan |
 | `/scan-pdf` | GET | HTML: on-device PDF scan |
+| `/auto-crop` | GET | HTML: auto-crop PDF/image pages to A4 |
+| `/booklet` | GET | HTML: 9-up booklet layout (front 9 / back 9, no re-scan) |
 | `/api/health` | GET | liveness probe |
 | `/api/scan` | POST | scan uploaded images |
 | `/api/scan-pdf` | POST | scan a PDF synchronously |
