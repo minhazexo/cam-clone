@@ -111,12 +111,12 @@ describe("frontend asset paths", () => {
 
     expect(imageEntry).not.toContain("runOnDevicePdfScan");
     expect(imageEntry).not.toContain("runServerPdfScan");
-    expect(homeTemplate).not.toMatch(/accept="[^"]*\\.pdf/i);
+    expect(homeTemplate).not.toMatch(/accept="[^"]*\.pdf/i);
     expect(pdfEntry).not.toContain("runBookletImpose");
     expect(pdfEntry).not.toContain("impositionToggle");
     expect(pdfTemplate).not.toContain("impositionToggle");
     expect(cropEntry).toContain("features/auto-crop/auto-crop-scan.js");
-    expect(bookletEntry).toContain("features/pdf-scan/booklet-scan.js");
+    expect(bookletEntry).toContain("features/booklet/booklet-scan.js");
   });
   test("booklet trims only blank margins and preserves original PDF page objects", () => {
     const booklet = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-scan.js"), "utf8");
@@ -128,7 +128,7 @@ describe("frontend asset paths", () => {
     expect(trim).toContain("allowDistantRegions: true");
     expect(trim).toContain("EXTRA_SAFETY_PADDING");
     expect(trim).toContain("convertToPdfPoint");
-    expect(exporter).toContain("output.embedPage(sourcePage, bounds)");
+    expect(autoCropExporter).toContain("output.embedPage(sourcePage, bounds)");
     expect(exporter).toContain("previewBounds.x");
   });
   test("booklet crop result remains available after per-page cleanup", () => {
