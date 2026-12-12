@@ -16,13 +16,10 @@ import { LocalPdfLimitError } from "../../core/errors.js";
 import { logger } from "../../core/logger.js";
 import { buildBookletPlan } from "./booklet-layout.js";
 import { detectPdfPageContentCrop } from "./booklet-trim.js";
-import { ensurePdfEngine, openPdfDocument } from "../pdf-scan/pdf-engine.js";
-import {
-  beginImpositionSheet,
-  createOutputDocument,
-  saveOutputDocument,
-} from "../pdf-scan/pdf-export.js";
-import { renderPageToCanvasWithViewport } from "../pdf-scan/pdf-renderer.js";
+import { ensurePdfEngine, openPdfDocument } from "../pdf-shared/pdf-engine.js";
+import { createOutputDocument, saveOutputDocument } from "../pdf-shared/pdf-export.js";
+import { beginImpositionSheet } from "./booklet-export.js";
+import { renderPageToCanvasWithViewport } from "../pdf-shared/pdf-renderer.js";
 
 /**
  * The render is used only to draw the small results preview. Actual PDF cells
