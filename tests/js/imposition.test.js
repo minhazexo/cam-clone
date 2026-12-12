@@ -19,7 +19,7 @@ import {
   buildBookletPlan,
   getEmbeddedPageCellTransform,
   getImpositionCellRect,
-} from "../../public/static/js/features/pdf-scan/booklet-layout.js";
+} from "../../public/static/js/features/booklet/booklet-layout.js";
 
 describe("imposition", () => {
   test("front and back each hold 9 cells", () => {
