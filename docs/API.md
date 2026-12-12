@@ -12,7 +12,7 @@ goes to the server log (`rscan.web.app_factory` handles the mapping).
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/` | GET | HTML: image scan + server PDF scan |
+| `/` | GET | HTML: image-only scan tool |
 | `/scan-pdf` | GET | HTML: on-device PDF scan |
 | `/auto-crop` | GET | HTML: auto-crop PDF/image pages to A4 |
 | `/booklet` | GET | HTML: 9-up booklet layout (front 9 / back 9, no re-scan) |
@@ -43,22 +43,25 @@ a diagnostic when a server scan fails.
 
 ## GET /
 
-Renders the home page: hero, upload zone, processing panel, results panel, and
-the page-limit modal (`templates/index.html` → `templates/layouts/base.html`).
+Renders the image-only Scan Images tool (`templates/index.html`): image upload
+zone, processing panel and image results. PDF files use the dedicated PDF
+route and are not routed from this page.
 
 * **Response 200:** HTML.
 * **Notes:** the page's JS entrypoint is `/static/js/app.js` (ES module).
 
 ## GET /scan-pdf
 
-Renders the on-device page (`templates/scan_pdf.html`). Same shell as `/`, plus
-an engine-status line. Entrypoint: `/static/js/scanpdf.js`.
+Renders the dedicated on-device PDF scan tool (`templates/scan_pdf.html`).
+Entrypoint: `/static/js/scanpdf.js`. Booklet 9-up is a separate route at
+`/booklet`, with its own entrypoint and feature pipeline.
 
 ---
 
 ## POST /api/scan
 
-Scans one or more uploaded images.
+Scans one or more uploaded images. The Scan Images browser page accepts images
+only; PDF input belongs to the dedicated on-device Scan PDF page.
 
 * **Request:** `multipart/form-data` with a repeated field `files`.
 * **Validation:**
@@ -88,8 +91,9 @@ Scans one or more uploaded images.
 
 ## POST /api/scan-pdf
 
-Synchronously scans a PDF and returns the result filename. No progress
-reporting; the request stays open for the whole scan.
+Legacy server-side PDF endpoint retained for API compatibility. The browser's
+Scan PDF tool processes documents locally and does not call this endpoint.
+This endpoint synchronously scans a PDF and returns the result filename.
 
 * **Request:** `multipart/form-data`, field `file` (PDF), optional
   `page_limit` (positive integer).
@@ -111,7 +115,8 @@ reporting; the request stays open for the whole scan.
 
 ## POST /api/scan-pdf-start
 
-Starts a background scan job and returns immediately.
+Legacy server-side PDF job endpoint retained for API compatibility. The
+browser's Scan PDF tool runs on-device and does not use this job endpoint.
 
 * **Request:** same as `/api/scan-pdf`.
 * **Validation:** same as `/api/scan-pdf`.
