@@ -201,48 +201,46 @@ Raster detection resolution affects only the crop rectangle and UI preview.
 For PDF input, the final page is embedded from the original PDF objects rather
 than rebuilt from the rendered canvas. For image input, PNG output is lossless
 relative to the decoded source pixels.
-## 9-up booklet (`/booklet`)
+## 9-up booklet (`/booklet` and `/scan-pdf` booklet mode)
 
-A layout-only tool, deliberately separate from the scan flow. It places each
-group of 18 source pages on two portrait A4 sheets. It does not run the scan
-worker, change ink, or flatten pages into a composite bitmap.
+Both routes use the same source-preserving imposition pipeline. On `/scan-pdf`,
+enable **9-up A4 booklet mode** before choosing the PDF. That mode bypasses the
+OpenCV scan worker and the normal 200-DPI/JPEG scan export; it sends the source
+PDF directly to `runBookletImpose()`. The dedicated `/booklet` route uses the
+same pipeline.
+
+Each group of 18 source pages produces two portrait A4 sheets. The front order
+is `1,3,5 / 7,9,11 / 13,15,17`; the reverse is
+`6,4,2 / 12,10,8 / 18,16,14`. Partial final groups keep missing cells blank.
 
 ```
 Original PDF loaded by pdf-lib
   → read each source page's CropBox and /Rotate value
   → embedPage() copies the original page content stream and resources
-  → drawPage() applies only the 3×3 cell placement transform
+  → drawPage() applies the 3×3 cell placement transform
   → a separate pdf.js canvas is rendered for the UI preview only
 ```
-
-The front cell order is exactly `1,3,5 / 7,9,11 / 13,15,17`. The reverse
-order is exactly `6,4,2 / 12,10,8 / 18,16,14`. This matches the original
-front/back imposition code formerly used by `/scan-pdf`; `impositionBackIndex`
-proves that flipping the sheet horizontally (portrait A4, long-edge duplex)
-puts each odd page behind its next even page.
 
 ### Source-detail preservation
 
 The downloadable PDF does **not** use the preview canvas. Each source page is
 embedded as a PDF Form XObject using pdf-lib `PDFDocument.embedPage()` and
-placed with `PDFPage.drawPage()`. The original page content stream, fonts,
-vector paths and embedded image XObjects are reused in the output; scanned
-image streams are not rendered again, JPEG-recompressed, or replaced with a
-200-DPI snapshot. The source CropBox is respected and PDF /Rotate values
-0/90/180/270 are applied as vector transforms.
+placed with `PDFPage.drawPage()`. Existing embedded image streams are reused;
+they are not rendered again, JPEG-recompressed, or replaced with a 200-DPI
+snapshot. Text, fonts and vector paths remain PDF content when the source PDF
+contains them. PDF /Rotate values 0/90/180/270 are applied as vector transforms.
 
-The composite A4 canvas is preview-only and is released after each sheet.
-One pdf.js page preview is alive at a time. It affects only the on-screen
-thumbnail; it never affects the downloaded PDF.
+Some PDFs are scans rather than vector documents. In those files, each page is
+already a JPEG/other bitmap inside the source PDF. Booklet mode preserves that
+original image object and its pixels; it cannot recreate detail that the scan
+never captured. Nine pages on one A4 side also makes every page physically
+one-third size in both directions. At a given viewer zoom, each mini-page
+therefore appears one-third as large as a full A4 page; compare at roughly
+three times the zoom to view it at the same physical size.
 
-**Physical-size limitation:** 9 full source pages must fit in a 3×3 grid on
-one A4 side. Each cell is therefore about one-third of the A4 page's width
-and height. Printed text will look about three times smaller linearly than
-on a full-size A4 page. This is a physical layout constraint, not a loss of
-source resolution or PDF detail; vector text remains sharp when zoomed.
+The composite A4 canvas is preview-only and released after each sheet. The
+downloaded PDF contains original page Form XObjects, not the preview bitmap.
 
-Partial final groups keep missing cells blank; every group still produces
-one front page followed by one back page.
 
 ## Failure modes
 

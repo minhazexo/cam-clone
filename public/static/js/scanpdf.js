@@ -14,6 +14,7 @@ import { ACCEPT, PDF_PROFILES } from "./core/constants.js";
 import { $, downloadUrl, onReady, safeFilename } from "./core/dom.js";
 import { logger, setDebug } from "./core/logger.js";
 import { getState, resetResults, setLocalPdfBlob } from "./core/state.js";
+import { runBookletImpose } from "./features/pdf-scan/booklet-scan.js";
 import { assertLocalScanAvailable, runOnDevicePdfScan } from "./features/pdf-scan/on-device-pdf-scan.js";
 import { askPageLimit } from "./ui/modal.js";
 import { createProcessingPanel } from "./ui/progress.js";
@@ -34,17 +35,25 @@ function init() {
 
   const fileInput = $("fileInput");
   const scanButton = $("btnPdf");
+  const bookletToggle = $("impositionToggle");
+  const bookletOptions = bookletToggle?.closest(".upload-options");
 
-  // The scan button stays disabled until the engine is warm: a click before
-  // that would have to fail, and the status line explains why.
+  // Clicking the mode selector must not bubble to the upload-zone picker.
+  if (bookletOptions) bookletOptions.addEventListener("click", (event) => event.stopPropagation());
+
+  // Normal scan requires the OpenCV worker. Source-preserving booklet mode
+  // embeds the original PDF page objects, so it can run before that worker
+  // finishes warming up.
   if (scanButton) scanButton.disabled = true;
+  if (bookletToggle) bookletToggle.addEventListener("change", updateScanButtonState);
+  updateScanButtonState();
 
   engine.ready(
     (info) => {
       engineReady = true;
       const status = $("engineStatus");
       if (status) status.textContent = `\u25CF Scan engine ready (${info.source})`;
-      if (scanButton && !getState().busy) scanButton.disabled = false;
+      updateScanButtonState();
       logger.info("engine ready", info.source);
     },
     (error) => {
@@ -52,6 +61,7 @@ function init() {
       const message = error?.message ? error.message : String(error);
       if (status) status.textContent = `\u25CF Engine failed to load: ${message}`;
       logger.error("engine warm-up failed", error);
+      updateScanButtonState();
     },
   );
 
@@ -95,8 +105,13 @@ async function handleFile(file) {
     return;
   }
 
+  const imposition = Boolean($("impositionToggle")?.checked);
+
   try {
-    assertLocalScanAvailable(file, engineReady, PDF_PROFILES.full);
+    // Booklet mode needs pdf.js + pdf-lib only. It deliberately bypasses the
+    // OpenCV scan worker so source page content is never enhanced, downscaled
+    // or JPEG-recompressed before placement on the 9-up sheet.
+    assertLocalScanAvailable(file, imposition || engineReady, PDF_PROFILES.full);
   } catch (error) {
     notifyScanFailure(error);
     return;
@@ -109,12 +124,12 @@ async function handleFile(file) {
   setScanButtonEnabled(false);
 
   try {
-    const { bytes, pageImages } = await runOnDevicePdfScan(
-      file, pageLimit, panel, PDF_PROFILES.full,
-    );
+    const { bytes, pageImages } = imposition
+      ? await runBookletImpose(file, panel, pageLimit)
+      : await runOnDevicePdfScan(file, pageLimit, panel, PDF_PROFILES.full);
     const blobUrl = setLocalPdfBlob(new Blob([bytes], { type: "application/pdf" }));
     const downloadName =
-      `${safeFilename(String(file.name || "").replace(/\.pdf$/i, ""), "scanned_document")}.pdf`;
+      `${safeFilename(String(file.name || "").replace(/\.pdf$/i, ""), "scanned_document")}${imposition ? "_booklet" : ""}.pdf`;
 
     setDownloadAllHandler($("btnDownloadAll"), () => downloadUrl(blobUrl, downloadName));
     clearResultsGrid();
@@ -124,7 +139,7 @@ async function handleFile(file) {
     notifyScanFailure(error);
   } finally {
     state.busy = false;
-    setScanButtonEnabled(engineReady);
+    updateScanButtonState();
   }
 }
 
@@ -135,6 +150,15 @@ function notifyScanFailure(error) {
   panel.beginStep("Scan failed");
   panel.finishStep(`Error: ${message}`);
   panel.title("Scan failed \u2014 try again");
+}
+
+/** Enable the button when the selected mode's required engine is ready. */
+function updateScanButtonState() {
+  const bookletMode = Boolean($("impositionToggle")?.checked);
+  setScanButtonEnabled(!getState().busy && (engineReady || bookletMode));
+
+  const label = $("btnPdfLabel");
+  if (label) label.textContent = bookletMode ? "Build 9-up Booklet" : "Scan PDF Locally";
 }
 
 /** @param {boolean} enabled */

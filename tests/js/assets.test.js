@@ -101,6 +101,21 @@ describe("frontend asset paths", () => {
     expect(exporter).toContain("getEmbeddedPageCellTransform");
     expect(exporter).not.toContain("async addCell(canvas, cellIndex)");
   });
+  test("/scan-pdf 9-up mode uses source-preserving PDF embedding", () => {
+    const scanPdf = readFileSync(join(STATIC, "js", "scanpdf.js"), "utf8");
+    const scanTemplate = readFileSync(join(ROOT, "templates", "scan_pdf.html"), "utf8");
+    const booklet = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-scan.js"), "utf8");
+    const exporter = readFileSync(join(STATIC, "js", "features", "pdf-scan", "pdf-export.js"), "utf8");
+
+    expect(scanTemplate).toContain('id="impositionToggle"');
+    expect(scanPdf).toContain("runBookletImpose(file, panel, pageLimit)");
+    expect(scanPdf).toContain("imposition || engineReady");
+    expect(booklet).toContain("PDFLib.PDFDocument.load(sourceBytes");
+    expect(booklet).toContain("Math.min(source.numPages, pageLimit)");
+    expect(booklet).toContain("sourcePages[pageNumber - 1]");
+    expect(exporter).toContain("output.embedPage(sourcePage");
+    expect(exporter).not.toContain("async addCell(canvas, cellIndex)");
+  });
   test("ES module imports resolve to existing files", () => {
     const jsRoot = join(STATIC, "js");
     const files = [];

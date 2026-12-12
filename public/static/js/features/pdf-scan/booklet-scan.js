@@ -44,9 +44,10 @@ const BOOKLET_PREVIEW_PROFILE = {
  *
  * @param {File} file
  * @param {ScanPanel} panel
+ * @param {number|null} [pageLimit=null] optional page count selected in /scan-pdf
  * @returns {Promise<{bytes: Uint8Array, pageImages: Array<{dataUrl: string, width: number, height: number}>}>}
  */
-export async function runBookletImpose(file, panel) {
+export async function runBookletImpose(file, panel, pageLimit = null) {
   if (file.size > LIMITS.maxLocalPdfBytes) {
     throw new LocalPdfLimitError(
       `This PDF is larger than the ${Math.round(LIMITS.maxLocalPdfBytes / (1024 * 1024))} MB local-processing limit.`,
@@ -83,7 +84,15 @@ export async function runBookletImpose(file, panel) {
     }
     const sourcePages = sourcePdf.getPages();
 
-    const total = source.numPages;
+    if (pageLimit !== null && (!Number.isInteger(pageLimit) || pageLimit < 1)) {
+      throw new LocalPdfLimitError("The booklet page limit must be a positive whole number.");
+    }
+
+    // Keep the existing /scan-pdf page-limit picker contract. A selected
+    // subset is imposed by its own 18-page groups; null means all source pages.
+    const total = pageLimit === null
+      ? source.numPages
+      : Math.min(source.numPages, pageLimit);
     const groups = buildBookletPlan(total);
     panel.showTotal(total);
     panel.title(`Placing ${total} original PDF pages on 9-up A4 sheets…`);

@@ -27,15 +27,22 @@
                 <div class="upload-buttons">
                     <button class="btn btn-primary" id="btnPdf" type="button" disabled>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                        Scan PDF Locally
+                        <span id="btnPdfLabel">Scan PDF Locally</span>
                     </button>
+                </div>
+                <div class="upload-options">
+                    <label for="impositionToggle">
+                        <input type="checkbox" id="impositionToggle">
+                        9-up A4 booklet mode (9 pages per side, front &amp; back)
+                    </label>
+                    <p class="upload-formats">Uses original PDF page content directly. Skips scan enhancement and JPEG re-encoding to preserve source detail.</p>
                 </div>
             </div>
 
             <ul class="trust-row" aria-label="Highlights">
                 <li><strong>No upload</strong><span>file never leaves device</span></li>
                 <li><strong>Any size</strong><span>engine caches once (~10&nbsp;MB)</span></li>
-                <li><strong>200 DPI</strong><span>server-parity quality</span></li>
+                <li><strong>200 DPI</strong><span>standard scan mode</span></li>
                 <li><strong>A4 out</strong><span>uniform framed pages</span></li>
             </ul>
         </div>

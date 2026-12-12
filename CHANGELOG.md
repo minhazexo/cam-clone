@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — source-preserving 9-up mode on `/scan-pdf`
+
+- Restore the 9-up booklet selector on `/scan-pdf` and route it to the same
+  original-PDF embedding pipeline used by `/booklet`.
+- Booklet mode bypasses the 200-DPI OpenCV/JPEG scan path and embeds source
+  PDF page objects directly into A4 front/back sheets.
+- Respect the `/scan-pdf` page-limit picker; a partial final group leaves
+  unused cells blank.
+- Allow booklet mode to run without waiting for the OpenCV worker, and keep
+  the normal scan path unchanged when the booklet selector is off.
+- Stop selector clicks from opening the upload picker.
+
 ### Fixed — preserve original PDF detail in 9-up booklet
 
 - Replace per-page 200-DPI PNG rasterization with direct pdf-lib `embedPage()`
