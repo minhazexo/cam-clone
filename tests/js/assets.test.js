@@ -101,20 +101,22 @@ describe("frontend asset paths", () => {
     expect(exporter).toContain("getEmbeddedPageCellTransform");
     expect(exporter).not.toContain("async addCell(canvas, cellIndex)");
   });
-  test("/scan-pdf 9-up mode uses source-preserving PDF embedding", () => {
-    const scanPdf = readFileSync(join(STATIC, "js", "scanpdf.js"), "utf8");
-    const scanTemplate = readFileSync(join(ROOT, "templates", "scan_pdf.html"), "utf8");
-    const booklet = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-scan.js"), "utf8");
-    const exporter = readFileSync(join(STATIC, "js", "features", "pdf-scan", "pdf-export.js"), "utf8");
+  test("each tool entrypoint owns its own workflow", () => {
+    const imageEntry = readFileSync(join(STATIC, "js", "app.js"), "utf8");
+    const pdfEntry = readFileSync(join(STATIC, "js", "scanpdf.js"), "utf8");
+    const cropEntry = readFileSync(join(STATIC, "js", "autocrop.js"), "utf8");
+    const bookletEntry = readFileSync(join(STATIC, "js", "booklet.js"), "utf8");
+    const homeTemplate = readFileSync(join(ROOT, "templates", "index.html"), "utf8");
+    const pdfTemplate = readFileSync(join(ROOT, "templates", "scan_pdf.html"), "utf8");
 
-    expect(scanTemplate).toContain('id="impositionToggle"');
-    expect(scanPdf).toContain("runBookletImpose(file, panel, pageLimit)");
-    expect(scanPdf).toContain("imposition || engineReady");
-    expect(booklet).toContain("PDFLib.PDFDocument.load(sourceBytes");
-    expect(booklet).toContain("Math.min(source.numPages, pageLimit)");
-    expect(booklet).toContain("sourcePages[pageNumber - 1]");
-    expect(exporter).toContain("output.embedPage(sourcePage");
-    expect(exporter).not.toContain("async addCell(canvas, cellIndex)");
+    expect(imageEntry).not.toContain("runOnDevicePdfScan");
+    expect(imageEntry).not.toContain("runServerPdfScan");
+    expect(homeTemplate).not.toMatch(/accept="[^"]*\\.pdf/i);
+    expect(pdfEntry).not.toContain("runBookletImpose");
+    expect(pdfEntry).not.toContain("impositionToggle");
+    expect(pdfTemplate).not.toContain("impositionToggle");
+    expect(cropEntry).toContain("features/auto-crop/auto-crop-scan.js");
+    expect(bookletEntry).toContain("features/pdf-scan/booklet-scan.js");
   });
   test("booklet trims only blank margins and preserves original PDF page objects", () => {
     const booklet = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-scan.js"), "utf8");
