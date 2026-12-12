@@ -13,7 +13,7 @@ Design decisions (kept from the original implementation):
 
 PyMuPDF only — no extra dependencies, which matters for the serverless
 bundle. The browser path mirrors this file in
-``static/js/features/pdf-scan/pdf-export.js``.
+``static/js/features/pdf-shared/pdf-export.js``.
 """
 
 from __future__ import annotations
