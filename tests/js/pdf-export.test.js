@@ -78,6 +78,47 @@ describe("source-quality 9-up booklet export", () => {
     expect(Math.round(size.height)).toBe(842);
   });
 });
+describe("booklet JPEG source-pixel preservation", () => {
+  test("retains the exact embedded JPEG byte stream through 9-up placement", async () => {
+    installPreviewCanvas();
+    const jpegBytes = readFileSync(resolve(import.meta.dir, "..", "..", "icon.jpg"));
+
+    const sourceDraft = await PDFDocument.create();
+    const sourcePageDraft = sourceDraft.addPage([300, 420]);
+    const originalJpeg = await sourceDraft.embedJpg(jpegBytes);
+    sourcePageDraft.drawImage(originalJpeg, { x: 0, y: 0, width: 300, height: 420 });
+    const sourceBytes = await sourceDraft.save();
+    const sourcePdf = await PDFDocument.load(sourceBytes);
+    const sourcePage = sourcePdf.getPage(0);
+
+    const output = await PDFDocument.create();
+    const sheet = beginImpositionSheet(output);
+    try {
+      await sheet.addEmbeddedPage(
+        sourcePage,
+        { width: 800, height: 1120 },
+        0,
+        {
+          pdfBounds: { left: 10, bottom: 20, right: 290, top: 400 },
+          previewBounds: { x: 18, y: 20, width: 764, height: 1080 },
+          trimmed: true,
+        },
+      );
+      sheet.finish();
+    } finally {
+      sheet.dispose();
+    }
+
+    const outputBytes = await output.save();
+    const outputText = Buffer.from(outputBytes).toString("latin1");
+
+    // A source JPEG must survive as the exact same DCT stream. This catches
+    // accidental PDF.js canvas rendering, JPEG recompression, and PNG rebuilds.
+    expect(Buffer.from(outputBytes).includes(Buffer.from(jpegBytes))).toBe(true);
+    expect(outputText).toContain("/DCTDecode");
+    expect(outputText).toContain("/Subtype /Form");
+  });
+});
 describe("appendOriginalPdfPage", () => {
   test("keeps source page vectors and embedded image XObjects in the A4 output", async () => {
     installPreviewCanvas();

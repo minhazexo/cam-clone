@@ -116,6 +116,19 @@ describe("frontend asset paths", () => {
     expect(exporter).toContain("output.embedPage(sourcePage");
     expect(exporter).not.toContain("async addCell(canvas, cellIndex)");
   });
+  test("booklet trims only blank margins and preserves original PDF page objects", () => {
+    const booklet = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-scan.js"), "utf8");
+    const trim = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-trim.js"), "utf8");
+    const exporter = readFileSync(join(STATIC, "js", "features", "pdf-scan", "pdf-export.js"), "utf8");
+
+    expect(booklet).toContain("detectPdfPageContentCrop(");
+    expect(booklet).toContain("sheet.addEmbeddedPage(");
+    expect(trim).toContain("allowDistantRegions: true");
+    expect(trim).toContain("EXTRA_SAFETY_PADDING");
+    expect(trim).toContain("convertToPdfPoint");
+    expect(exporter).toContain("output.embedPage(sourcePage, bounds)");
+    expect(exporter).toContain("previewBounds.x");
+  });
   test("ES module imports resolve to existing files", () => {
     const jsRoot = join(STATIC, "js");
     const files = [];

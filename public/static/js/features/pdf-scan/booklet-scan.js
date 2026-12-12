@@ -21,7 +21,8 @@ import {
   createOutputDocument,
   saveOutputDocument,
 } from "./pdf-export.js";
-import { renderPageToCanvas } from "./pdf-renderer.js";
+import { detectPdfPageContentCrop } from "./booklet-trim.js";
+import { renderPageToCanvasWithViewport } from "./pdf-renderer.js";
 
 /**
  * The render is used only to draw the small results preview. Actual PDF cells
@@ -31,6 +32,11 @@ import { renderPageToCanvas } from "./pdf-renderer.js";
 const BOOKLET_PREVIEW_PROFILE = {
   ...PDF_PROFILES.full,
   name: "bookletPreview",
+  // 300 DPI is used only to measure blank margins and render the UI preview.
+  // The downloadable PDF embeds the original page objects; this render is
+  // never used to create or replace the source image streams.
+  renderDpi: 300,
+  maxPagePixels: 12000000,
   useEngineLoader: false,
   drawBorder: false,
 };
@@ -100,6 +106,7 @@ export async function runBookletImpose(file, panel, pageLimit = null) {
     const output = await createOutputDocument();
     const pageImages = [];
     let placed = 0;
+    let trimmedPages = 0;
 
     for (const group of groups) {
       const sides = [
@@ -121,19 +128,31 @@ export async function runBookletImpose(file, panel, pageLimit = null) {
             const pdfJsPage = await source.getPage(pageNumber);
             let previewCanvas = null;
             try {
-              previewCanvas = await renderPageToCanvas(
+              const rendered = await renderPageToCanvasWithViewport(
                 pdfJsPage,
                 BOOKLET_PREVIEW_PROFILE,
               );
+              previewCanvas = rendered.canvas;
 
-              // The download path uses the original PDF page object. This
-              // preserves vector text and references existing image streams
-              // directly rather than embedding a 200-DPI canvas snapshot.
+              const sourcePage = sourcePages[pageNumber - 1];
+              const pageCrop = detectPdfPageContentCrop(
+                previewCanvas,
+                rendered.viewport,
+                sourcePage,
+              );
+
+              // Trim only blank outer paper using the detector canvas. The
+              // downloadable PDF still embeds the original page objects and
+              // image streams; no pixel is re-encoded or resampled. Cropping
+              // the empty margins lets the handwriting occupy more of each
+              // 3x3 cell without sacrificing source detail.
               await sheet.addEmbeddedPage(
-                sourcePages[pageNumber - 1],
+                sourcePage,
                 previewCanvas,
                 cell,
+                pageCrop,
               );
+              if (pageCrop.trimmed) trimmedPages += 1;
             } finally {
               if (previewCanvas) {
                 previewCanvas.width = 0;
@@ -149,7 +168,9 @@ export async function runBookletImpose(file, panel, pageLimit = null) {
             placed += 1;
             panel.page(pageNumber);
             panel.progress(placed, total);
-            panel.done(`Original page ${pageNumber} placed on ${side.name} sheet`);
+            panel.done(
+              `Original page ${pageNumber} placed${pageCrop.trimmed ? " (blank margins clipped losslessly)" : ""}`,
+            );
           }
 
           pageImages.push(sheet.finish());
@@ -164,13 +185,14 @@ export async function runBookletImpose(file, panel, pageLimit = null) {
     panel.beginStep("Saving source-quality PDF…");
     panel.title("Assembling booklet…");
     const bytes = await saveOutputDocument(output);
-    panel.finishStep("Done! Original PDF page content preserved");
+    panel.finishStep(`Done! Original PDF detail preserved; ${trimmedPages} page(s) had blank margins trimmed`);
     panel.title("Booklet complete");
 
     logger.info("booklet finished", {
       pages: total,
       sheets: pageImages.length,
-      output: "original PDF page objects embedded individually",
+      output: "original PDF page objects embedded individually; blank margins clipped losslessly",
+      trimmedPages,
       rasterFallback: false,
     });
     return { bytes, pageImages };

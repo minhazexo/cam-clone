@@ -147,7 +147,7 @@ export function beginImpositionSheet(output, options = {}) {
      * @param {HTMLCanvasElement} previewPage pdf.js render for UI preview only
      * @param {number} cellIndex row-major cell 0..8
      */
-    async addEmbeddedPage(sourcePage, previewPage, cellIndex) {
+    async addEmbeddedPage(sourcePage, previewPage, cellIndex, pageCrop = null) {
       if (finished || disposed) {
         throw new Error("Cannot add a page to a finished booklet sheet.");
       }
@@ -159,10 +159,18 @@ export function beginImpositionSheet(output, options = {}) {
       }
 
       const cropBox = sourcePage.getCropBox();
+      const bounds = pageCrop?.pdfBounds || {
+        left: cropBox.x,
+        bottom: cropBox.y,
+        right: cropBox.x + cropBox.width,
+        top: cropBox.y + cropBox.height,
+      };
+      const sourceWidth = bounds.right - bounds.left;
+      const sourceHeight = bounds.top - bounds.bottom;
       const rotation = sourcePage.getRotation?.().angle ?? 0;
       const transform = getEmbeddedPageCellTransform(
-        cropBox.width,
-        cropBox.height,
+        sourceWidth,
+        sourceHeight,
         cellIndex,
         rotation,
       );
@@ -170,12 +178,7 @@ export function beginImpositionSheet(output, options = {}) {
       // pdf-lib copies the source page's content stream and resources into a
       // Form XObject. Embedded images are reused; vectors and text are not
       // flattened to a bitmap or re-encoded.
-      const embedded = await output.embedPage(sourcePage, {
-        left: cropBox.x,
-        bottom: cropBox.y,
-        right: cropBox.x + cropBox.width,
-        top: cropBox.y + cropBox.height,
-      });
+      const embedded = await output.embedPage(sourcePage, bounds);
 
       const drawOptions = {
         x: transform.x,
@@ -193,15 +196,25 @@ export function beginImpositionSheet(output, options = {}) {
 
       // The canvas is used only for the on-screen results thumbnail. It is
       // intentionally independent of the PDF artwork embedded above.
+      const previewBounds = pageCrop?.previewBounds || {
+        x: 0,
+        y: 0,
+        width: previewPage.width,
+        height: previewPage.height,
+      };
       const previewRect = getImpositionCellRect(
-        previewPage.width,
-        previewPage.height,
+        previewBounds.width,
+        previewBounds.height,
         cellIndex,
       );
       const scaleX = previewCanvas.width / pageWidth;
       const scaleY = previewCanvas.height / pageHeight;
       previewContext.drawImage(
         previewPage,
+        previewBounds.x,
+        previewBounds.y,
+        previewBounds.width,
+        previewBounds.height,
         previewRect.x * scaleX,
         previewCanvas.height - (previewRect.y + previewRect.height) * scaleY,
         previewRect.width * scaleX,

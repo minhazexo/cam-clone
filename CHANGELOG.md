@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — improve 9-up readability without resampling source pages
+
+- Detect blank page margins from a temporary pdf.js preview and clip only that
+  empty area in PDF user-space coordinates before 3×3 placement.
+- Keep the detector non-destructive, include separated page content, and add
+  extra edge padding so handwriting and equations are protected.
+- Continue embedding original source PDF page objects; source JPEG/DCT streams
+  are not decoded, sharpened, resampled, or recompressed.
+- Fall back to the full original page whenever crop detection is uncertain or
+  the page is rotated, preventing risky automatic content removal.
+- Add geometry tests and a regression test that verifies the original JPEG
+  byte stream survives 9-up placement even when the visible page bounds trim.
+
 ### Fixed — source-preserving 9-up mode on `/scan-pdf`
 
 - Restore the 9-up booklet selector on `/scan-pdf` and route it to the same

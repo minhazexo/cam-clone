@@ -241,6 +241,21 @@ three times the zoom to view it at the same physical size.
 The composite A4 canvas is preview-only and released after each sheet. The
 downloaded PDF contains original page Form XObjects, not the preview bitmap.
 
+### Lossless blank-margin trim
+
+Before placement, each page is rendered separately for a disposable geometry
+analysis only. The content detector measures non-paper regions, including
+disconnected headings, columns and diagrams, and converts the detected
+rectangle back to PDF user-space coordinates. A small additional safety pad
+is retained to protect Bengali glyphs, punctuation and equation marks.
+
+The output calls `embedPage()` with that clipped PDF-space rectangle. This
+changes only the visible page bounds: the source content stream, image XObject
+and JPEG/DCT byte stream remain untouched. If detection is uncertain, the
+page is rotated, the canvas cannot be read, or the proposed box is implausibly
+small, the complete original page is embedded instead. No sharpening or
+upscaling filter is applied to the source scan.
+
 
 ## Failure modes
 
