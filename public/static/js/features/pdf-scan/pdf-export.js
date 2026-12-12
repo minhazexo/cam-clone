@@ -14,7 +14,10 @@
 import {
   A4_CONTENT_MARGIN_RATIO, A4_PAGE, PAGE_BORDER_STROKE_RATIO, THUMBNAIL_MAX_SIDE,
 } from "../../core/constants.js";
-import { getImpositionCellRect } from "./booklet-layout.js";
+import {
+  getEmbeddedPageCellTransform,
+  getImpositionCellRect,
+} from "./booklet-layout.js";
 import { ensurePdfEngine } from "./pdf-engine.js";
 import { canvasThumbnail, canvasToDataUrl, canvasToJpegBytes, canvasToPngBytes, drawPageBorder } from "./pdf-renderer.js";
 
@@ -106,6 +109,16 @@ export async function appendPage(output, canvas, options) {
  * @returns {{addCell:(canvas:HTMLCanvasElement,index:number)=>Promise<void>,
  *            finish:()=>{dataUrl:string,width:number,height:number},dispose:()=>void}}
  */
+/**
+ * Start one portrait A4 9-up booklet sheet.
+ *
+ * The downloadable PDF embeds each original source PDF page as a Form XObject.
+ * Text, vector paths and the source page's existing image XObjects stay in PDF
+ * form; no rendered preview canvas is ever used as the PDF page artwork.
+ *
+ * @param {object} output destination pdf-lib document
+ * @param {{previewWidth?:number,previewHeight?:number,previewJpegQuality?:number}} [options]
+ */
 export function beginImpositionSheet(output, options = {}) {
   const [pageWidth, pageHeight] = A4_PAGE.portrait;
   const pdfPage = output.addPage(A4_PAGE.portrait);
@@ -126,36 +139,73 @@ export function beginImpositionSheet(output, options = {}) {
   let disposed = false;
 
   return {
-    async addCell(canvas, cellIndex) {
+    /**
+     * Embed the original PDF page objects directly and draw a separate,
+     * low-resolution render only into the browser's results preview.
+     *
+     * @param {object} sourcePage original pdf-lib PDFPage
+     * @param {HTMLCanvasElement} previewPage pdf.js render for UI preview only
+     * @param {number} cellIndex row-major cell 0..8
+     */
+    async addEmbeddedPage(sourcePage, previewPage, cellIndex) {
       if (finished || disposed) {
         throw new Error("Cannot add a page to a finished booklet sheet.");
       }
-      if (!canvas?.width || !canvas?.height) {
-        throw new Error("Cannot place an empty rendered page on a booklet sheet.");
+      if (!sourcePage || typeof sourcePage.getCropBox !== "function") {
+        throw new TypeError("A source PDF page is required for lossless booklet embedding.");
+      }
+      if (!previewPage?.width || !previewPage?.height) {
+        throw new Error("The page preview could not be rendered.");
       }
 
-      const rect = getImpositionCellRect(canvas.width, canvas.height, cellIndex);
-      const pngBytes = await canvasToPngBytes(canvas);
-      const embedded = await output.embedPng(pngBytes);
+      const cropBox = sourcePage.getCropBox();
+      const rotation = sourcePage.getRotation?.().angle ?? 0;
+      const transform = getEmbeddedPageCellTransform(
+        cropBox.width,
+        cropBox.height,
+        cellIndex,
+        rotation,
+      );
 
-      // Same cell coordinates and bottom-left PDF origin as the former
-      // appendImpositionSheet implementation on /scan-pdf.
-      pdfPage.drawImage(embedded, {
-        x: rect.x,
-        y: rect.y,
-        width: rect.width,
-        height: rect.height,
+      // pdf-lib copies the source page's content stream and resources into a
+      // Form XObject. Embedded images are reused; vectors and text are not
+      // flattened to a bitmap or re-encoded.
+      const embedded = await output.embedPage(sourcePage, {
+        left: cropBox.x,
+        bottom: cropBox.y,
+        right: cropBox.x + cropBox.width,
+        top: cropBox.y + cropBox.height,
       });
 
-      // Compose only the small UI thumbnail. It is not the downloaded PDF.
+      const drawOptions = {
+        x: transform.x,
+        y: transform.y,
+        width: transform.width,
+        height: transform.height,
+      };
+      if (transform.rotationAngle) {
+        drawOptions.rotate = {
+          type: "degrees",
+          angle: transform.rotationAngle,
+        };
+      }
+      pdfPage.drawPage(embedded, drawOptions);
+
+      // The canvas is used only for the on-screen results thumbnail. It is
+      // intentionally independent of the PDF artwork embedded above.
+      const previewRect = getImpositionCellRect(
+        previewPage.width,
+        previewPage.height,
+        cellIndex,
+      );
       const scaleX = previewCanvas.width / pageWidth;
       const scaleY = previewCanvas.height / pageHeight;
       previewContext.drawImage(
-        canvas,
-        rect.x * scaleX,
-        previewCanvas.height - (rect.y + rect.height) * scaleY,
-        rect.width * scaleX,
-        rect.height * scaleY,
+        previewPage,
+        previewRect.x * scaleX,
+        previewCanvas.height - (previewRect.y + previewRect.height) * scaleY,
+        previewRect.width * scaleX,
+        previewRect.height * scaleY,
       );
     },
 

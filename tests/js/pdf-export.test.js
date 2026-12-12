@@ -8,7 +8,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PDFDocument, StandardFonts, degrees } from "pdf-lib";
-import { appendOriginalPdfPage, appendPage } from "../../public/static/js/features/pdf-scan/pdf-export.js";
+import {
+  appendOriginalPdfPage,
+  appendPage,
+  beginImpositionSheet,
+} from "../../public/static/js/features/pdf-scan/pdf-export.js";
 
 const originalDocument = globalThis.document;
 
@@ -35,6 +39,44 @@ function installPreviewCanvas() {
   };
 }
 
+describe("source-quality 9-up booklet export", () => {
+  test("embeds original PDF page vectors and image XObjects instead of a sheet bitmap", async () => {
+    installPreviewCanvas();
+
+    const input = await PDFDocument.create();
+    const sourcePage = input.addPage([200, 300]);
+    const font = await input.embedFont(StandardFonts.Helvetica);
+    sourcePage.drawText("DETAILS_MUST_REMAIN_VECTOR", { x: 18, y: 270, size: 11, font });
+    const fixturePath = resolve(import.meta.dir, "..", "fixtures", "in_tilt_plain.png");
+    const sourceImage = await input.embedPng(readFileSync(fixturePath));
+    sourcePage.drawImage(sourceImage, { x: 20, y: 70, width: 160, height: 180 });
+
+    const output = await PDFDocument.create();
+    const sheet = beginImpositionSheet(output);
+    try {
+      await sheet.addEmbeddedPage(sourcePage, { width: 800, height: 1200 }, 0);
+      sheet.finish();
+    } finally {
+      sheet.dispose();
+    }
+
+    const bytes = await output.save();
+    const pdfText = Buffer.from(bytes).toString("latin1");
+
+    // The page remains a Form XObject with its source image resource. A
+    // flattened 1240x1754 sheet image would instead be one full-sheet image.
+    expect(pdfText).toContain("/Subtype /Form");
+    expect(pdfText).toContain("/Subtype /Image");
+    expect(pdfText).not.toContain("/Width 1240");
+    expect(pdfText).not.toContain("/Height 1754");
+
+    const reopened = await PDFDocument.load(bytes);
+    expect(reopened.getPageCount()).toBe(1);
+    const size = reopened.getPage(0).getSize();
+    expect(Math.round(size.width)).toBe(595);
+    expect(Math.round(size.height)).toBe(842);
+  });
+});
 describe("appendOriginalPdfPage", () => {
   test("keeps source page vectors and embedded image XObjects in the A4 output", async () => {
     installPreviewCanvas();

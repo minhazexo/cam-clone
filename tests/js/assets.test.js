@@ -90,14 +90,16 @@ describe("frontend asset paths", () => {
     const layout = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-layout.js"), "utf8");
     const exporter = readFileSync(join(STATIC, "js", "features", "pdf-scan", "pdf-export.js"), "utf8");
 
-    expect(booklet).toContain("...PDF_PROFILES.full");
+    expect(booklet).toContain("PDFLib.PDFDocument.load(sourceBytes");
     expect(booklet).toContain("buildBookletPlan(total)");
-    expect(booklet).toContain("await sheet.addCell(canvas, cell)");
-    expect(booklet).not.toContain("drawCell(sheet, canvas, cell)");
+    expect(booklet).toContain("await sheet.addEmbeddedPage(");
+    expect(booklet).toContain("sourcePages[pageNumber - 1]");
     expect(layout).toContain("IMPOSITION_FRONT");
     expect(layout).toContain("IMPOSITION_BACK");
-    expect(exporter).toContain("output.embedPng(pngBytes)");
-    expect(exporter).toContain("getImpositionCellRect");
+    expect(layout).toContain("getEmbeddedPageCellTransform");
+    expect(exporter).toContain("output.embedPage(sourcePage");
+    expect(exporter).toContain("getEmbeddedPageCellTransform");
+    expect(exporter).not.toContain("async addCell(canvas, cellIndex)");
   });
   test("ES module imports resolve to existing files", () => {
     const jsRoot = join(STATIC, "js");

@@ -17,6 +17,7 @@ import {
 } from "../../public/static/js/core/constants.js";
 import {
   buildBookletPlan,
+  getEmbeddedPageCellTransform,
   getImpositionCellRect,
 } from "../../public/static/js/features/pdf-scan/booklet-layout.js";
 
@@ -67,6 +68,32 @@ describe("imposition", () => {
     expect(topMiddle.x).toBeGreaterThan(topLeft.x);
     expect(bottomRight.y).toBeLessThan(topLeft.y);
     expect(topLeft.width / topLeft.height).toBeCloseTo(600 / 900, 8);
+  });
+  test("keeps original page dimensions and fits portrait source pages into A4 cells", () => {
+    const rect = getEmbeddedPageCellTransform(595, 842, 0, 0);
+    expect(rect.width).toBeGreaterThan(0);
+    expect(rect.height).toBeGreaterThan(0);
+    expect(rect.rotationAngle).toBe(0);
+    expect(rect.width / rect.height).toBeCloseTo(595 / 842, 8);
+  });
+
+  test("applies page rotation as a vector transform without changing source aspect ratio", () => {
+    const sourceWidth = 612;
+    const sourceHeight = 792;
+    const rotated = getEmbeddedPageCellTransform(sourceWidth, sourceHeight, 0, 90);
+
+    expect(rotated.rotationAngle).toBe(-90);
+    expect(rotated.width).toBeGreaterThan(0);
+    expect(rotated.height).toBeGreaterThan(0);
+    expect(rotated.displayWidth / rotated.displayHeight).toBeCloseTo(sourceHeight / sourceWidth, 8);
+    expect(rotated.y).toBeGreaterThan(0);
+  });
+
+  test("supports all PDF page rotation values and rejects invalid angles", () => {
+    expect(getEmbeddedPageCellTransform(600, 800, 0, 0).rotationAngle).toBe(0);
+    expect(getEmbeddedPageCellTransform(600, 800, 0, 180).rotationAngle).toBe(180);
+    expect(getEmbeddedPageCellTransform(600, 800, 0, 270).rotationAngle).toBe(90);
+    expect(() => getEmbeddedPageCellTransform(600, 800, 0, 45)).toThrow(/rotation/);
   });
   test("each odd page's reverse is the next even page (flip-horizontal pairing)", () => {
     for (let i = 0; i < 9; i += 1) {

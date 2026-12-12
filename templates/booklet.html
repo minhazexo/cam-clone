@@ -1,14 +1,14 @@
 {% extends "layouts/base.html" %}
 
 {% block title %}RScan — 9-up Booklet (front 9 / back 9){% endblock %}
-{% block description %}RScan 9-up A4 duplex booklet. Each 18-page group is arranged on front and back sheets in long-edge flip order, with 200 DPI per-page PNG output.{% endblock %}
+{% block description %}RScan 9-up A4 duplex booklet. Each original PDF page is embedded as PDF content, preserving vector text and original image data without raster recompression.{% endblock %}
 
 {% block content %}
     <section class="upload-section" id="uploadSection">
         <div class="hero">
-            <span class="eyebrow">9 pages per A4 side · front &amp; back · 200 DPI per-page output</span>
+            <span class="eyebrow">9 pages per A4 side · front &amp; back · original PDF detail preserved</span>
             <h1 class="hero-title">Front 9 / back 9, <span class="grad-text">one sheet at a time</span></h1>
-            <p class="hero-sub">Each 18-page group becomes two portrait A4 sheets. Front: 1, 3, 5 / 7, 9, 11 / 13, 15, 17. Back: 6, 4, 2 / 12, 10, 8 / 18, 16, 14. Print double-sided with <strong>flip on long edge</strong>. Pages are placed separately at 200 DPI; no scan enhancement or full-sheet downsampling is applied.</p>
+            <p class="hero-sub">Each 18-page group becomes two portrait A4 sheets. Front: 1, 3, 5 / 7, 9, 11 / 13, 15, 17. Back: 6, 4, 2 / 12, 10, 8 / 18, 16, 14. Print double-sided with <strong>flip on long edge</strong>. Original PDF text, vector paths and embedded images are placed directly—no page rasterization or JPEG recompression. Each source page is physically one-third the linear size on a 3×3 A4 grid, but its source detail remains intact when zoomed.</p>
 
             {# Page contract (static/js/booklet.js): uploadZone, fileInput, btnBooklet #}
             <div class="upload-zone" id="uploadZone">
@@ -42,8 +42,8 @@
 
 {% block scripts %}
     <!--
-      Booklet flow: pdf.js render at 200 DPI -> each source page is embedded
-      as a separate PNG in its original 3x3 A4 cell. No scan worker runs.
+      Booklet flow: pdf-lib embeds the original PDF page objects as Form XObjects
+      in their 3x3 A4 cells. pdf.js renders only the browser preview.
     -->
     <script src="/static/js/booklet.js" type="module"></script>
 {% endblock %}

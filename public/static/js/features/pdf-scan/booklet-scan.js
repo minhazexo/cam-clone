@@ -1,23 +1,21 @@
 /**
  * Front-9 / back-9 booklet builder (`/booklet`).
  *
- * Each 18-page group becomes two portrait A4 PDF pages. The cell order and
- * PDF coordinates intentionally match the original /scan-pdf imposition
- * implementation: pages are embedded separately into a 3x3 grid, not
- * flattened into one low-resolution sheet bitmap.
+ * The downloadable PDF is built from the original PDF page objects. Each
+ * source page is embedded as a Form XObject and placed in its A4 cell. Text,
+ * vector paths and existing image XObjects are not rasterized or recompressed.
  *
- * This remains a layout-only flow: no scan worker or image enhancement runs.
- * Source pages are rendered at the same 200 DPI profile as /scan-pdf, then
- * embedded as individual lossless PNGs. Only the UI preview is composited.
+ * pdf.js renders a separate preview canvas for the results grid only. That
+ * preview is never used as the downloaded PDF artwork.
  *
- * One rendered source canvas is alive at a time, keeping memory bounded.
+ * One source page is embedded at a time, keeping rendering memory bounded.
  */
 
 import { LIMITS, PDF_PROFILES } from "../../core/constants.js";
 import { LocalPdfLimitError } from "../../core/errors.js";
 import { logger } from "../../core/logger.js";
 import { buildBookletPlan } from "./booklet-layout.js";
-import { openPdfDocument } from "./pdf-engine.js";
+import { ensurePdfEngine, openPdfDocument } from "./pdf-engine.js";
 import {
   beginImpositionSheet,
   createOutputDocument,
@@ -26,13 +24,13 @@ import {
 import { renderPageToCanvas } from "./pdf-renderer.js";
 
 /**
- * The former /scan-pdf imposition branch rendered with PDF_PROFILES.full.
- * Keep its 200-DPI render scale and memory caps, but do not run the scan
- * worker: booklet output is layout-only and should not darken original ink.
+ * The render is used only to draw the small results preview. Actual PDF cells
+ * are embedded from the original PDF objects at their native vector/image
+ * resolution, so this render DPI cannot reduce downloadable detail.
  */
-const BOOKLET_PROFILE = {
+const BOOKLET_PREVIEW_PROFILE = {
   ...PDF_PROFILES.full,
-  name: "booklet",
+  name: "bookletPreview",
   useEngineLoader: false,
   drawBorder: false,
 };
@@ -42,7 +40,7 @@ const BOOKLET_PROFILE = {
  */
 
 /**
- * Build a two-sided 9-up A4 PDF.
+ * Build a two-sided 9-up A4 PDF without flattening/recompressing source pages.
  *
  * @param {File} file
  * @param {ScanPanel} panel
@@ -56,9 +54,9 @@ export async function runBookletImpose(file, panel) {
   }
 
   panel.title("Building booklet…");
-  panel.beginStep("Loading PDF in browser…");
-  const source = await openPdfDocument(file);
+  panel.beginStep("Loading original PDF…");
 
+  const source = await openPdfDocument(file);
   try {
     panel.finishStep(`Found ${source.numPages} page(s)`);
 
@@ -71,14 +69,28 @@ export async function runBookletImpose(file, panel) {
       throw new LocalPdfLimitError("The selected PDF does not contain any pages.");
     }
 
+    // Load the original source with pdf-lib. The page objects/resources are
+    // embedded in the output; pdf.js canvases below are previews only.
+    const { PDFLib } = await ensurePdfEngine();
+    const sourceBytes = new Uint8Array(await file.arrayBuffer());
+    const sourcePdf = await PDFLib.PDFDocument.load(sourceBytes, {
+      updateMetadata: false,
+    });
+    if (sourcePdf.getPageCount() !== source.numPages) {
+      throw new Error(
+        "The PDF page parsers disagree about the page count. Booklet export stopped to avoid a partial or altered-quality file.",
+      );
+    }
+    const sourcePages = sourcePdf.getPages();
+
     const total = source.numPages;
     const groups = buildBookletPlan(total);
     panel.showTotal(total);
-    panel.title(`Laying out ${total} page(s) on 9-up A4 sheets…`);
+    panel.title(`Placing ${total} original PDF pages on 9-up A4 sheets…`);
 
     const output = await createOutputDocument();
     const pageImages = [];
-    let rendered = 0;
+    let placed = 0;
 
     for (const group of groups) {
       const sides = [
@@ -91,63 +103,73 @@ export async function runBookletImpose(file, panel) {
           `Sheet ${side.name} for pages ${group.start}–${group.end} of ${total}…`,
         );
 
-        // This creates the A4 PDF page first. Each source page is embedded
-        // directly in its own cell at render resolution before its canvas is
-        // released; no full-sheet raster is ever used for the PDF output.
         const sheet = beginImpositionSheet(output);
         try {
           for (let cell = 0; cell < side.pages.length; cell += 1) {
             const pageNumber = side.pages[cell];
             if (pageNumber === null) continue;
 
-            const pdfPage = await source.getPage(pageNumber);
-            let canvas = null;
+            const pdfJsPage = await source.getPage(pageNumber);
+            let previewCanvas = null;
             try {
-              canvas = await renderPageToCanvas(pdfPage, BOOKLET_PROFILE);
-              await sheet.addCell(canvas, cell);
+              previewCanvas = await renderPageToCanvas(
+                pdfJsPage,
+                BOOKLET_PREVIEW_PROFILE,
+              );
+
+              // The download path uses the original PDF page object. This
+              // preserves vector text and references existing image streams
+              // directly rather than embedding a 200-DPI canvas snapshot.
+              await sheet.addEmbeddedPage(
+                sourcePages[pageNumber - 1],
+                previewCanvas,
+                cell,
+              );
             } finally {
-              if (canvas) {
-                canvas.width = 0;
-                canvas.height = 0;
+              if (previewCanvas) {
+                previewCanvas.width = 0;
+                previewCanvas.height = 0;
               }
               try {
-                pdfPage.cleanup?.();
+                pdfJsPage.cleanup?.();
               } catch (error) {
-                logger.debug("booklet PDF page cleanup failed", error);
+                logger.debug("booklet PDF.js page cleanup failed", error);
               }
             }
 
-            rendered += 1;
+            placed += 1;
             panel.page(pageNumber);
-            panel.progress(rendered, total);
-            panel.done(`Page ${pageNumber} placed on ${side.name} sheet`);
+            panel.progress(placed, total);
+            panel.done(`Original page ${pageNumber} placed on ${side.name} sheet`);
           }
 
           pageImages.push(sheet.finish());
         } finally {
-          // The composite canvas exists only to make a small result preview.
+          // Preview canvas only; the PDF contains independently embedded
+          // source-page Form XObjects and does not depend on this bitmap.
           sheet.dispose();
         }
       }
     }
 
-    panel.beginStep("Building PDF…");
-    panel.title("Assembling PDF…");
+    panel.beginStep("Saving source-quality PDF…");
+    panel.title("Assembling booklet…");
     const bytes = await saveOutputDocument(output);
-    panel.finishStep("Done! 9-up booklet ready");
+    panel.finishStep("Done! Original PDF page content preserved");
     panel.title("Booklet complete");
+
     logger.info("booklet finished", {
       pages: total,
       sheets: pageImages.length,
-      sourceDpi: BOOKLET_PROFILE.renderDpi,
-      outputImages: "individual lossless PNGs",
+      output: "original PDF page objects embedded individually",
+      rasterFallback: false,
     });
     return { bytes, pageImages };
   } finally {
     try {
       if (typeof source.destroy === "function") await source.destroy();
     } catch (error) {
-      logger.debug("booklet PDF document cleanup failed", error);
+      logger.debug("booklet PDF.js document cleanup failed", error);
     }
   }
 }

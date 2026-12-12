@@ -204,15 +204,15 @@ relative to the decoded source pixels.
 ## 9-up booklet (`/booklet`)
 
 A layout-only tool, deliberately separate from the scan flow. It places each
-group of 18 source pages on two portrait A4 sheets, with no scan worker or
-image enhancement.
+group of 18 source pages on two portrait A4 sheets. It does not run the scan
+worker, change ink, or flatten pages into a composite bitmap.
 
 ```
-pdf.js render at the /scan-pdf profile (200 DPI, same memory caps)
-  → one source page at a time
-  → embed that page as an individual PNG image in its own A4 cell
-  → front A4 page, then back A4 page
-  → repeat for each 18-page group
+Original PDF loaded by pdf-lib
+  → read each source page's CropBox and /Rotate value
+  → embedPage() copies the original page content stream and resources
+  → drawPage() applies only the 3×3 cell placement transform
+  → a separate pdf.js canvas is rendered for the UI preview only
 ```
 
 The front cell order is exactly `1,3,5 / 7,9,11 / 13,15,17`. The reverse
@@ -221,17 +221,28 @@ front/back imposition code formerly used by `/scan-pdf`; `impositionBackIndex`
 proves that flipping the sheet horizontally (portrait A4, long-edge duplex)
 puts each odd page behind its next even page.
 
-PDF output is **not** a screenshot of one composite A4 canvas. Each rendered
-source page is embedded separately as a lossless PNG at its full render
-resolution and positioned using the original PDF cell geometry. A small
-composite canvas is generated only for the results-grid preview; it is never
-used as the downloadable PDF page. This avoids the old 150-DPI full-sheet
-downsample and a second JPEG compression step.
+### Source-detail preservation
 
-One full-size source canvas is alive at a time and is released immediately
-after its PNG is embedded. The preview canvas is also released after each
-front/back sheet. Partial final groups keep missing cells blank; every group
-still produces a front page followed by a back page.
+The downloadable PDF does **not** use the preview canvas. Each source page is
+embedded as a PDF Form XObject using pdf-lib `PDFDocument.embedPage()` and
+placed with `PDFPage.drawPage()`. The original page content stream, fonts,
+vector paths and embedded image XObjects are reused in the output; scanned
+image streams are not rendered again, JPEG-recompressed, or replaced with a
+200-DPI snapshot. The source CropBox is respected and PDF /Rotate values
+0/90/180/270 are applied as vector transforms.
+
+The composite A4 canvas is preview-only and is released after each sheet.
+One pdf.js page preview is alive at a time. It affects only the on-screen
+thumbnail; it never affects the downloaded PDF.
+
+**Physical-size limitation:** 9 full source pages must fit in a 3×3 grid on
+one A4 side. Each cell is therefore about one-third of the A4 page's width
+and height. Printed text will look about three times smaller linearly than
+on a full-size A4 page. This is a physical layout constraint, not a loss of
+source resolution or PDF detail; vector text remains sharp when zoomed.
+
+Partial final groups keep missing cells blank; every group still produces
+one front page followed by one back page.
 
 ## Failure modes
 

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — preserve original PDF detail in 9-up booklet
+
+- Replace per-page 200-DPI PNG rasterization with direct pdf-lib `embedPage()`
+  and `drawPage()` placement of the original source PDF page objects.
+- Preserve source content streams, fonts, vector paths and existing embedded
+  image XObjects without JPEG recompression or a flattened A4-sheet bitmap.
+- Respect each source page CropBox and PDF /Rotate values (0/90/180/270).
+- Keep pdf.js rendering strictly for the results preview; the preview canvas
+  is never used as downloadable PDF artwork.
+- Add regression coverage for vector/image resource preservation and rotation.
+
 ### Fixed — 9-up booklet duplex layout and output quality
 
 - Restore the original `/scan-pdf` front/back cell coordinates and exact page
