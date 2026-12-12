@@ -15,13 +15,13 @@ import { LIMITS, PDF_PROFILES } from "../../core/constants.js";
 import { LocalPdfLimitError } from "../../core/errors.js";
 import { logger } from "../../core/logger.js";
 import { buildBookletPlan } from "./booklet-layout.js";
+import { detectPdfPageContentCrop } from "./booklet-trim.js";
 import { ensurePdfEngine, openPdfDocument } from "./pdf-engine.js";
 import {
   beginImpositionSheet,
   createOutputDocument,
   saveOutputDocument,
 } from "./pdf-export.js";
-import { detectPdfPageContentCrop } from "./booklet-trim.js";
 import { renderPageToCanvasWithViewport } from "./pdf-renderer.js";
 
 /**

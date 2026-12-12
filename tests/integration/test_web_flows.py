@@ -128,7 +128,8 @@ class HealthAndPagesTest(RScanAppTestCase):
         self.assertEqual(self.client.get("/scan-pdf").status_code, 200)
         self.assertIn('id="impositionToggle"', html)
         self.assertIn("9-up A4 booklet mode", html)
-        self.assertIn("Skips scan enhancement and JPEG re-encoding", html)
+        self.assertIn("Clips blank outer margins", html)
+        self.assertIn("Original PDF image data is embedded unchanged", html)
 
     def test_unknown_api_route_answers_json(self):
         response = self.client.get("/api/does-not-exist")
