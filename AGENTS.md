@@ -26,15 +26,15 @@ Companion documents:
 RScan is a web document scanner in the style of CamScanner. It turns phone
 photos and PDFs into clean, flat, high-contrast A4 scans.
 
-Three user-facing flows:
+Four user-facing tools, each with its own route entrypoint and feature folder:
 
-1. **Image scan** (`/`): upload photos → the server runs the OpenCV pipeline →
-   scanned JPEGs are returned for download.
-2. **Server PDF scan** (`/`, drop a PDF): the PDF becomes a background job →
-   per-page progress streams over SSE → a scanned PDF is returned.
-3. **On-device PDF scan** (`/scan-pdf`): pdf.js renders pages, an OpenCV.js web
-   worker enhances them, pdf-lib assembles the PDF. Nothing is uploaded, so no
-   server size/time limits apply.
+1. **Scan Images** (`/`): image-only upload → server OpenCV pipeline → JPEG results.
+2. **Scan PDF** (`/scan-pdf`): pdf.js + OpenCV.js worker + pdf-lib, all on-device.
+3. **Auto Crop** (`/auto-crop`): PDF/image content detection → crop → A4 PDF.
+4. **Booklet 9-up** (`/booklet`): original PDF page objects → front/back A4 sheets.
+
+The server-side PDF endpoints remain available for API compatibility, but no
+browser page dispatches files into that server PDF job flow or another tool.
 
 ## 2. Architecture overview
 
@@ -77,7 +77,11 @@ rscan.web  →  rscan.services  →  { rscan.scanner, rscan.pdf, rscan.jobs }  �
 | `public/static/js/core/` | constants, logger, errors, DOM helpers, session state | |
 | `public/static/js/api/` | one module per API surface | |
 | `public/static/js/ui/` | panel/modal/results/upload-zone controllers | |
-| `public/static/js/features/` | image-scan and pdf-scan flows | |
+| `public/static/js/features/image-scan/` | Scan Images feature | |
+| `public/static/js/features/pdf-scan/` | Scan PDF orchestration | |
+| `public/static/js/features/auto-crop/` | Auto Crop pipeline + exporter | |
+| `public/static/js/features/booklet/` | Booklet order, trim and exporter | |
+| `public/static/js/features/pdf-shared/` | shared PDF engine/render/worker/export primitives | |
 | `public/static/js/workers/` | OpenCV.js workers + geometry port + engine loader | path contract |
 | `templates/` | Jinja layout + partials + pages | ids are a contract |
 | `tests/` | `unit/`, `integration/`, `js/`, `parity/`, `fixtures/` | |
@@ -373,10 +377,12 @@ that break the product if violated; this list is the structural contract.
 | **pipeline order / step sequencing** | `rscan/scanner/pipeline.py` | `processPage` in `scan-worker-v2.js`, `tests/parity/parity_full.js` |
 | **algorithm constants** | `rscan/scanner/constants.py` | JS mirrors + `docs/SCAN_PIPELINE.md` table (**parity**) |
 | **browser scanner / worker math** | `public/static/js/workers/` | `tests/parity/*` (`bun run parity`), `docs/SCAN_PIPELINE.md` |
-| **worker warm-up / engine lifecycle** | `public/static/js/workers/engine-loader.js` | `public/static/js/features/pdf-scan/pdf-processing.js` |
+| **worker warm-up / engine lifecycle** | `public/static/js/workers/engine-loader.js` | `public/static/js/features/pdf-shared/pdf-processing.js` |
 | **PDF rendering (server)** | `rscan/pdf/renderer.py` | `rscan/services/pdf_scan_service.py` |
-| **PDF assembly / A4 pages / border** | `rscan/pdf/assembler.py` | `public/static/js/features/pdf-scan/pdf-export.js` (browser mirror) |
-| **on-device PDF pipeline** | `public/static/js/features/pdf-scan/` | `public/static/js/scanpdf.js`, `docs/PDF_PIPELINE.md` |
+| **generic browser PDF assembly** | `rscan/pdf/assembler.py` | `public/static/js/features/pdf-shared/pdf-export.js` |
+| **Scan PDF pipeline** | `public/static/js/features/pdf-scan/` | `public/static/js/scanpdf.js`, `docs/PDF_PIPELINE.md` |
+| **Auto Crop pipeline** | `public/static/js/features/auto-crop/` | `public/static/js/autocrop.js` |
+| **Booklet 9-up pipeline** | `public/static/js/features/booklet/` | `public/static/js/booklet.js` |
 | **PDF scan endpoints / SSE** | `rscan/web/routes/pdf.py` | `rscan/services/pdf_scan_service.py`, `public/static/js/api/pdf-api.js` |
 | **job state / worker / progress events** | `rscan/jobs/` | `rscan/services/scan_progress_service.py`, `public/static/js/features/pdf-scan/pdf-progress.js` |
 | **artifact storage** | `rscan/storage/` | `rscan/services/*`, `rscan/web/routes/{images,pdf}.py` |
