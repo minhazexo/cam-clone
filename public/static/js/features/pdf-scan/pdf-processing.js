@@ -116,7 +116,10 @@ function runWorker(canvas, worker, message, inPlace) {
       }
       let target = canvas;
       let targetContext = context;
-      if (!inPlace && (data.width !== canvas.width || data.height !== canvas.height)) {
+      if (!inPlace) {
+        // Crop results must always own a separate canvas, even when the
+        // detected box happens to match the input dimensions. This lets the
+        // caller safely release the full-size source canvas after processing.
         target = document.createElement("canvas");
         target.width = data.width;
         target.height = data.height;

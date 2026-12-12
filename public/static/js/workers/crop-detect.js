@@ -13,20 +13,22 @@
  * often the next page beside it. Ink profiles are 1D, so a thin sheet-edge
  * line or a page beside the sheet glues its ink onto the page's profile and
  * the box grows over the neighbour. The detector therefore groups ink into a
- * coarse cell grid, keeps the largest connected ink mass (the page's own
- * writing), and only then takes its bounding box. Ink that is not part of
- * that mass (desk edges, the page beyond the shadow gap) is left out.
+ * coarse cell grid, uses the largest connected ink mass as its anchor, and
+ * also retains other components with meaningful ink area. Real page layouts
+ * often contain disconnected headings, equations, diagrams, columns and
+ * footers; a largest-component-only crop can clip those regions. Tiny
+ * isolated components are treated as noise.
  *
  * Rules:
- *  - paper = 75th percentile luma of the frame, so a grey-ish scan is still
- *    split from its darker content;
+ *  - paper = 75th percentile luma across the page, so ordinary grey scans
+ *    are not assumed to be pure white;
  *  - ink = clearly darker than the paper, or saturated colour (keeps photos
  *    and coloured ink that barely differ in brightness);
  *  - the outer `edgeBandRatio` band is ignored: that is the frame an earlier
  *    scan drew around the page image, not content;
- *  - the winning mass is trimmed at `trimQuantile` to drop thin outliers
- *    (the sheet border line, a shadow crease), then refined to the exact ink
- *    edges of the kept region;
+ *  - the dominant mass is trimmed at `trimQuantile` to drop small outliers;
+ *    credible secondary regions keep their full bounds, and the combined
+ *    rectangle is refined to the exact ink edges;
  *  - the box is padded slightly so glyph edges are never clipped, and it is
  *    abandoned (full page returned) when it would cover less than 1% of the
  *    page, which is noise rather than content.
@@ -51,9 +53,15 @@
     cellRatio: 0.006,
     /** Share of a cell's pixels that must be ink for the cell to count. */
     cellInkRatio: 0.08,
-    /** Cells bridging gap between two parts of the same text mass. */
+    /** Cells bridging small gaps inside one connected text region. */
     cellGapCells: 1,
-    /** Share of the mass trimmed from each side before the exact fit. */
+    /** Secondary components must carry this share of dominant ink mass. */
+    secondaryMassRatio: 0.005,
+    /** Secondary components need at least this many grid cells to count. */
+    secondaryMinCells: 2,
+    /** A secondary component must overlap or sit near the dominant x-range. */
+    secondaryHorizontalGapRatio: 0.08,
+    /** Share of the dominant mass trimmed from each side before the exact fit. */
     trimQuantile: 0.005,
     /** A trim closer than this many cells keeps the untrimmed edge. */
     trimSnapCells: 1,
@@ -120,7 +128,8 @@
       };
     };
 
-    // Pass 1: paper colour and the outer band the previous scan drew.
+    // Pass 1: estimate page-wide paper tone and reserve the outer band for
+    // frame artifacts.
     var hist = new Int32Array(256);
     var x, y, i;
     var band = Math.max(2, Math.round(Math.min(width, height) * opts.edgeBandRatio));
@@ -172,12 +181,14 @@
       if (cellArea[i] > 0 && cellInk[i] >= cellArea[i] * opts.cellInkRatio) grid[i] = 1;
     }
 
-    // Pass 3: biggest connected mass, with a small gap bridge so line spacing
-    // inside one page does not split it.
+    // Pass 3: find every connected ink region. The dominant region anchors
+    // the crop; credible secondary regions preserve disconnected headings,
+    // equations, diagrams, tables and footers without expanding to tiny dust.
     var reach = Math.max(0, Math.round(opts.cellGapCells));
     var seen = new Uint8Array(gw * gh);
     var queue = new Int32Array(gw * gh);
-    var best = null;
+    var components = [];
+    var bestComponent = null;
     var bestMass = 0;
     for (i = 0; i < grid.length; i++) {
       if (!grid[i] || seen[i]) continue;
@@ -204,21 +215,24 @@
           }
         }
       }
+      var component = { cells: cells, mass: mass };
+      components.push(component);
       if (mass > bestMass) {
         bestMass = mass;
-        best = cells;
+        bestComponent = component;
       }
     }
-    if (!best || bestMass <= 0) return full(background, threshold);
+    if (!bestComponent || bestMass <= 0) return full(background, threshold);
 
-    // Percentile trim over the cells of the winning mass: a thin sheet line
-    // adds a few cells at one edge, real writing adds many.
+    // Trim small outliers from the dominant component as before. Secondary
+    // components are added by their full bounds so a short footer or a
+    // separate diagram cannot disappear inside the percentile trim.
     var xs = [];
     var ys = [];
     var j;
-    for (j = 0; j < best.length; j++) {
-      xs.push(best[j] % gw);
-      ys.push((best[j] / gw) | 0);
+    for (j = 0; j < bestComponent.cells.length; j++) {
+      xs.push(bestComponent.cells[j] % gw);
+      ys.push((bestComponent.cells[j] / gw) | 0);
     }
     xs.sort(function (a, b) { return a - b; });
     ys.sort(function (a, b) { return a - b; });
@@ -238,6 +252,42 @@
     var gy0 = edge(ys, opts.trimQuantile, ys[0], ys[ys.length - 1]);
     var gy1 = edge(ys, 1 - opts.trimQuantile, ys[0], ys[ys.length - 1]);
 
+    // Include meaningful disconnected regions without letting one or two
+    // isolated cells (dust, compression specks) pull the crop to the edge.
+    // Requiring horizontal proximity also prevents text on a neighbouring
+    // sheet in a phone photo from being merged into this page's crop.
+    var dominantGX0 = gx0;
+    var dominantGX1 = gx1;
+    var maxSecondaryHorizontalGap = Math.max(1, Math.round(gw * opts.secondaryHorizontalGapRatio));
+    var minSecondaryMass = Math.max(24, bestMass * opts.secondaryMassRatio);
+    for (i = 0; i < components.length; i++) {
+      component = components[i];
+      if (component === bestComponent ||
+          component.cells.length < opts.secondaryMinCells ||
+          component.mass < minSecondaryMass) continue;
+
+      var minCellX = gw;
+      var maxCellX = 0;
+      var minCellY = gh;
+      var maxCellY = 0;
+      for (j = 0; j < component.cells.length; j++) {
+        var componentCell = component.cells[j];
+        var componentX = componentCell % gw;
+        var componentY = (componentCell / gw) | 0;
+        if (componentX < minCellX) minCellX = componentX;
+        if (componentX > maxCellX) maxCellX = componentX;
+        if (componentY < minCellY) minCellY = componentY;
+        if (componentY > maxCellY) maxCellY = componentY;
+      }
+      var horizontalGap = maxCellX < dominantGX0
+        ? dominantGX0 - maxCellX
+        : (minCellX > dominantGX1 ? minCellX - dominantGX1 : 0);
+      if (horizontalGap > maxSecondaryHorizontalGap) continue;
+      gx0 = Math.min(gx0, minCellX);
+      gx1 = Math.max(gx1, maxCellX);
+      gy0 = Math.min(gy0, minCellY);
+      gy1 = Math.max(gy1, maxCellY);
+    }
     // Refine to the exact ink edges inside the kept cells.
     var rx0 = width - 1;
     var ry0 = height - 1;

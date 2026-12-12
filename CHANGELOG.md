@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Auto Crop content detection and browser resource handling
+
+- The crop detector now keeps meaningful disconnected regions as well as the
+  dominant content block, preventing headings, diagrams, equations, columns
+  and footers from being clipped by a largest-component-only bounding box.
+  Tiny isolated specks and distant neighbouring-page content remain filtered as noise.
+- Input and cropped canvases are released across success and failure paths.
+  PDF page/document handles and decoded ImageBitmap memory are cleaned up,
+  and oversized multi-image batches are rejected before scanning.
+- The Auto Crop file picker resets after each selection, so the same file can
+  be selected again after cancellation or an error.
+- CI smoke coverage now includes `/auto-crop` and `/booklet`. Dependabot is
+  configured for Bun so it can update the repository's actual `bun.lock`.
+
 ### Added — 9-up booklet page (`/booklet`)
 
 The front-9 / back-9 layout used to be a checkbox on `/scan-pdf`, so getting

@@ -47,20 +47,25 @@ async function loadImageCanvas(file) {
     });
   }
 
-  const width = bitmap.width || bitmap.naturalWidth;
-  const height = bitmap.height || bitmap.naturalHeight;
-  if (!width || !height) throw new Error(`Could not read image: ${file.name} (empty)`);
+  try {
+    const width = bitmap.width || bitmap.naturalWidth;
+    const height = bitmap.height || bitmap.naturalHeight;
+    if (!width || !height) throw new Error(`Could not read image: ${file.name} (empty)`);
 
-  const cap = AUTO_CROP.profile.maxPagePixels;
-  const scale = cap ? Math.min(1, Math.sqrt(cap / (width * height))) : 1;
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
-  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  if (bitmap.close) bitmap.close();
-  return canvas;
+    const cap = AUTO_CROP.profile.maxPagePixels;
+    const scale = cap ? Math.min(1, Math.sqrt(cap / (width * height))) : 1;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not create a canvas for the selected image.");
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } finally {
+    // ImageBitmap owns decoded pixel memory; release it even when drawing fails.
+    if (typeof bitmap.close === "function") bitmap.close();
+  }
 }
-
 /**
  * Crop + assemble every page.
  *
@@ -92,19 +97,32 @@ async function assembleAutoCrop({ total, renderAt, panel, clean, label }) {
     workers: workers.length, reason: plan.reason, pages: total,
   });
 
-  /** Render + crop one batch, one worker per page. */
-  async function scanBatch(batch) {
-    const canvases = await Promise.all(batch.map((pageNumber) => renderAt(pageNumber)));
-    return Promise.all(
-      canvases.map((canvas, index) => cropCanvas(canvas, workers[index], { clean })),
-    );
+  /** Render + crop one page and always release its input canvas. */
+  async function cropRenderedPage(pageNumber, worker) {
+    const canvas = await renderAt(pageNumber);
+    try {
+      return await cropCanvas(canvas, worker, { clean });
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   }
 
-  const output = await createOutputDocument();
+  /** Wait for every page in a batch before recovering or discarding workers. */
+  async function scanBatch(batch) {
+    const results = await Promise.allSettled(
+      batch.map((pageNumber, index) => cropRenderedPage(pageNumber, workers[index])),
+    );
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
+    return results.map((result) => result.value);
+  }
+
   const pageImages = [];
   let index = 0;
 
   try {
+    const output = await createOutputDocument();
     while (index < total) {
       const size = Math.max(1, workers.length);
       const batch = [];
@@ -134,25 +152,28 @@ async function assembleAutoCrop({ total, renderAt, panel, clean, label }) {
         panel.done("Cropping engine faulted \u2014 restarting with 1 worker\u2026");
         scanned = [];
         for (const pageNumber of batch) {
-          scanned.push(await cropCanvas(await renderAt(pageNumber), workers[0], { clean }));
+          scanned.push(await cropRenderedPage(pageNumber, workers[0]));
         }
       }
 
       for (let at = 0; at < scanned.length; at += 1) {
         const canvas = scanned[at];
-        const preview = await appendPage(output, canvas, {
-          pageMode: profile.pageMode,
-          drawBorder: profile.drawBorder,
-          jpegQuality: profile.jpegQuality,
-          marginRatio: AUTO_CROP.marginRatio,
-        });
-        pageImages.push(preview);
-        panel.page(batch[at]);
-        panel.progress(batch[at], total);
-        panel.done(`Page ${batch[at]} of ${total} cropped`);
-        // Free the bitmap: full-page canvases are the memory peak here.
-        canvas.width = 0;
-        canvas.height = 0;
+        try {
+          const preview = await appendPage(output, canvas, {
+            pageMode: profile.pageMode,
+            drawBorder: profile.drawBorder,
+            jpegQuality: profile.jpegQuality,
+            marginRatio: AUTO_CROP.marginRatio,
+          });
+          pageImages.push(preview);
+          panel.page(batch[at]);
+          panel.progress(batch[at], total);
+          panel.done(`Page ${batch[at]} of ${total} cropped`);
+        } finally {
+          // Release each cropped canvas even if encoding or PDF embedding fails.
+          canvas.width = 0;
+          canvas.height = 0;
+        }
       }
       index += batch.length;
     }
@@ -187,29 +208,44 @@ export async function runAutoCropPdf(file, pageLimit, panel, options = {}) {
   panel.title("Opening PDF\u2026");
   panel.beginStep("Loading PDF in browser\u2026");
   const source = await openPdfDocument(file);
-  panel.finishStep(`Found ${source.numPages} page(s)`);
+  try {
+    panel.finishStep(`Found ${source.numPages} page(s)`);
 
-  if (source.numPages > LIMITS.maxLocalPdfPages) {
-    throw new LocalPdfLimitError(
-      `This PDF has ${source.numPages} pages. Local processing supports up to ${LIMITS.maxLocalPdfPages} pages.`);
+    if (source.numPages > LIMITS.maxLocalPdfPages) {
+      throw new LocalPdfLimitError(
+        `This PDF has ${source.numPages} pages. Local processing supports up to ${LIMITS.maxLocalPdfPages} pages.`);
+    }
+
+    const total = pageLimit != null ? Math.min(source.numPages, pageLimit) : source.numPages;
+    panel.showTotal(total);
+    panel.title(`Auto-cropping ${total} page(s)…`);
+
+    return await assembleAutoCrop({
+      total,
+      panel,
+      clean,
+      label: file.name,
+      renderAt: async (pageNumber) => {
+        const page = await source.getPage(pageNumber);
+        try {
+          return await renderPageToCanvas(page, AUTO_CROP.profile);
+        } finally {
+          try {
+            page.cleanup?.();
+          } catch (error) {
+            logger.debug("PDF page cleanup failed", error);
+          }
+        }
+      },
+    });
+  } finally {
+    try {
+      if (typeof source.destroy === "function") await source.destroy();
+    } catch (error) {
+      logger.debug("PDF document cleanup failed", error);
+    }
   }
-
-  const total = pageLimit != null ? Math.min(source.numPages, pageLimit) : source.numPages;
-  panel.showTotal(total);
-  panel.title(`Auto-cropping ${total} page(s)\u2026`);
-
-  return assembleAutoCrop({
-    total,
-    panel,
-    clean,
-    label: file.name,
-    renderAt: async (pageNumber) => {
-      const page = await source.getPage(pageNumber);
-      return renderPageToCanvas(page, AUTO_CROP.profile);
-    },
-  });
 }
-
 /**
  * Auto-crop image files into one A4 PDF (one page per image).
  *
@@ -225,6 +261,12 @@ export async function runAutoCropImages(files, panel, options = {}) {
       `Local processing supports up to ${LIMITS.maxLocalPdfPages} pages.`);
   }
 
+  const totalBytes = files.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
+  if (totalBytes > LIMITS.maxLocalPdfBytes) {
+    const limitMb = Math.round(LIMITS.maxLocalPdfBytes / (1024 * 1024));
+    throw new LocalPdfLimitError(
+      `Selected images exceed the ${limitMb} MB local-processing limit. Select fewer or smaller images.`);
+  }
   panel.title(`Auto-cropping ${files.length} image(s)\u2026`);
   panel.showTotal(files.length);
 

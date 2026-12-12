@@ -20,7 +20,7 @@ import { notifyError } from "./ui/notifications.js";
 import { createProcessingPanel } from "./ui/progress.js";
 import { renderLocalPageGrid, setDownloadAllHandler } from "./ui/results.js";
 import { clearResultsGrid, resultsGrid, showProcessingView, showResultsView, showUploadView } from "./ui/sections.js";
-import { bindFilePickerButton, bindUploadZone } from "./ui/upload-zone.js";
+import { bindFilePickerButton, bindUploadZone, resetFileInput } from "./ui/upload-zone.js";
 import { engine, shutdownEngine } from "./workers/engine-loader.js";
 
 const panel = createProcessingPanel();
@@ -98,10 +98,12 @@ function isImage(file) {
  */
 async function handleFiles(files) {
   if (!files?.length) return;
+  const list = Array.from(files);
+  // Clear even if a selection is ignored while busy, so it can be selected again.
+  resetFileInput($("fileInput"));
+
   const state = getState();
   if (state.busy) return;
-
-  const list = Array.from(files);
   const pdfs = list.filter(isPdf);
   const images = list.filter(isImage);
 

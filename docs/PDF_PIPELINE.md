@@ -168,8 +168,9 @@ PDF / image
        · optional flattenPaper (`clean: true`): divide by a large-window blur
          so paper and desk go white, then fade bright paper to neutral
          (no chroma boost, no black-point stretch: phone noise stays grey)
-       · crop-detect.js: content box (pure JS, unit-tested), on the flattened
-         pixels when `clean` is on
+       · crop-detect.js: content box from the original page tones (pure JS,
+         unit-tested); dominant ink mass plus credible disconnected regions
+       · optional flattenPaper runs after detection, preserving the crop bounds
   → pdf-export.js `pageMode: "a4-margin"`: A4, aspect-fit inside a 5% margin,
      centred, no frame
 ```
@@ -177,17 +178,22 @@ PDF / image
 `crop-detect.js` (`public/static/js/workers/`) is the whole geometry of this
 flow:
 
-* paper is the bright percentile of the page's outer 2% ring, so a grey-ish
-  scan is split from its darker content instead of being treated as content;
-* content is anything clearly darker than the paper **or** saturated in colour
-  (photos and coloured stamps survive);
-* a long, thin, dense line inside the outer 3% band is skipped, so the black
-  frame a previous scan drew — or the dark border a page image keeps, even
-  with a few blank pixels outside it — cannot block the crop. Everything from
-  the page edge to the far side of the line is dropped. A full-bleed page is
-  not skipped because its dense run is thicker than 1.2%;
-* the detected box is padded by 0.5% and abandoned (whole page kept) when it
-  would cover less than 1% of the page, so dust cannot crop a page to a speck.
+* the paper tone is estimated from the page-wide 75th-percentile luminance,
+  so ordinary grey scans are not assumed to be pure white;
+* content is anything clearly darker than that estimate **or** visibly
+  saturated in colour (photos and coloured stamps survive);
+* pixels inside the outer 1.2% edge band are excluded from the content mass,
+  preventing a thin frame at the page boundary from dominating the crop;
+* the detector anchors on the largest connected ink component, then includes
+  disconnected components whose ink mass is at least 0.5% of the dominant
+  component. This preserves separate headings, diagrams, columns and footers
+  while ignoring tiny isolated dust/compression specks and distant side-by-side pages;
+  secondary regions must overlap or sit within 8% of the page width from the
+  dominant region's horizontal bounds;
+* the dominant component is percentile-trimmed to reject small outliers,
+  secondary components retain their full bounds, and the combined rectangle
+  is padded by 0.5%. Cropping is abandoned when the detected box is under 1%
+  or over 97% of the page area.
 
 `a4-margin` is `a4` plus a margin: the same orientation match and centring,
 but the fit is computed against the page minus `A4_CONTENT_MARGIN_RATIO`

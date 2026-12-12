@@ -113,12 +113,15 @@ jobs:
           assert health.status_code == 200, health.status_code
           assert health.get_json()["status"] == "ok"
 
-          for path in ("/", "/scan-pdf"):
+          for path in ("/", "/scan-pdf", "/auto-crop", "/booklet"):
               response = client.get(path)
               assert response.status_code == 200, (path, response.status_code)
               html = response.get_data(as_text=True)
               assert "uploadZone" in html, path
               assert "stepLog" in html, path
               assert "resultsGrid" in html, path
-          print("pages ok")
+
+          assert "btnAutoCrop" in client.get("/auto-crop").get_data(as_text=True)
+          assert "btnBooklet" in client.get("/booklet").get_data(as_text=True)
+          print("all product pages ok")
           PY

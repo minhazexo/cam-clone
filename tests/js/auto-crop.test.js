@@ -60,6 +60,52 @@ describe("detectContentBox", () => {
     expect(box.height).toBeLessThan(300);
   });
 
+  test("keeps disconnected headings, body text and footers in one crop", () => {
+    const width = 400;
+    const height = 500;
+    const pixels = blankPage(width, height);
+    fillRect(pixels, width, 110, 35, 289, 54, 20, 20, 20);   // heading
+    fillRect(pixels, width, 70, 170, 329, 339, 20, 20, 20);  // body block
+    fillRect(pixels, width, 105, 415, 294, 434, 20, 20, 20); // footer
+
+    const box = detectContentBox(pixels, width, height);
+
+    expect(box.cropped).toBe(true);
+    expect(box.x).toBeLessThanOrEqual(70);
+    expect(box.y).toBeLessThanOrEqual(35);
+    expect(box.x + box.width).toBeGreaterThanOrEqual(330);
+    expect(box.y + box.height).toBeGreaterThanOrEqual(435);
+  });
+
+  test("ignores a small isolated speck when a real content block exists", () => {
+    const width = 400;
+    const height = 500;
+    const pixels = blankPage(width, height);
+    fillRect(pixels, width, 80, 100, 319, 399, 20, 20, 20);
+    fillRect(pixels, width, 12, 20, 14, 22, 0, 0, 0);
+
+    const box = detectContentBox(pixels, width, height);
+
+    expect(box.cropped).toBe(true);
+    expect(box.x).toBeGreaterThan(50);
+    expect(box.y).toBeGreaterThan(70);
+    expect(box.x + box.width).toBeLessThan(350);
+    expect(box.y + box.height).toBeLessThan(430);
+  });
+
+  test("does not merge a distant neighbouring page into the crop", () => {
+    const width = 400;
+    const height = 500;
+    const pixels = blankPage(width, height);
+    fillRect(pixels, width, 80, 120, 239, 379, 20, 20, 20);  // target page
+    fillRect(pixels, width, 300, 140, 379, 359, 20, 20, 20); // adjacent page
+
+    const box = detectContentBox(pixels, width, height);
+
+    expect(box.cropped).toBe(true);
+    expect(box.x).toBeLessThanOrEqual(80);
+    expect(box.x + box.width).toBeLessThan(260);
+  });
   test("returns the whole page when the content is already full-bleed", () => {
     const width = 300;
     const height = 400;
