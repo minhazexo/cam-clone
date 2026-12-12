@@ -25,6 +25,18 @@ const required = [
   "public/static/js/scanpdf.js",
   "public/static/js/autocrop.js",
   "public/static/js/booklet.js",
+  // Neutral PDF infrastructure shared by the local PDF tools
+  "public/static/js/features/pdf-shared/pdf-engine.js",
+  "public/static/js/features/pdf-shared/pdf-renderer.js",
+  "public/static/js/features/pdf-shared/pdf-processing.js",
+  "public/static/js/features/pdf-shared/pdf-export.js",
+  // Tool-owned feature pipelines and their specialised exporters
+  "public/static/js/features/auto-crop/auto-crop-scan.js",
+  "public/static/js/features/auto-crop/auto-crop-export.js",
+  "public/static/js/features/booklet/booklet-scan.js",
+  "public/static/js/features/booklet/booklet-layout.js",
+  "public/static/js/features/booklet/booklet-trim.js",
+  "public/static/js/features/booklet/booklet-export.js",
 ];
 
 let missing = 0;
