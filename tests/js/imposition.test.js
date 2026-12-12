@@ -13,12 +13,10 @@ import { describe, expect, test } from "bun:test";
 import {
   IMPOSITION_BACK,
   IMPOSITION_FRONT,
-  impositionBackIndex,
-} from "../../public/static/js/core/constants.js";
-import {
   buildBookletPlan,
   getEmbeddedPageCellTransform,
   getImpositionCellRect,
+  impositionBackIndex,
 } from "../../public/static/js/features/booklet/booklet-layout.js";
 
 describe("imposition", () => {
