@@ -14,9 +14,9 @@
 import {
   A4_CONTENT_MARGIN_RATIO, A4_PAGE, PAGE_BORDER_STROKE_RATIO, THUMBNAIL_MAX_SIDE,
 } from "../../core/constants.js";
+import { getImpositionCellRect } from "./booklet-layout.js";
 import { ensurePdfEngine } from "./pdf-engine.js";
 import { canvasThumbnail, canvasToDataUrl, canvasToJpegBytes, canvasToPngBytes, drawPageBorder } from "./pdf-renderer.js";
-import { getImpositionCellRect } from "./booklet-layout.js";
 
 /**
  * Create an empty output document.
