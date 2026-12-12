@@ -127,6 +127,7 @@ export async function runBookletImpose(file, panel, pageLimit = null) {
 
             const pdfJsPage = await source.getPage(pageNumber);
             let previewCanvas = null;
+            let pageCrop = null;
             try {
               const rendered = await renderPageToCanvasWithViewport(
                 pdfJsPage,
@@ -135,7 +136,7 @@ export async function runBookletImpose(file, panel, pageLimit = null) {
               previewCanvas = rendered.canvas;
 
               const sourcePage = sourcePages[pageNumber - 1];
-              const pageCrop = detectPdfPageContentCrop(
+              pageCrop = detectPdfPageContentCrop(
                 previewCanvas,
                 rendered.viewport,
                 sourcePage,
@@ -169,7 +170,7 @@ export async function runBookletImpose(file, panel, pageLimit = null) {
             panel.page(pageNumber);
             panel.progress(placed, total);
             panel.done(
-              `Original page ${pageNumber} placed${pageCrop.trimmed ? " (blank margins clipped losslessly)" : ""}`,
+              `Original page ${pageNumber} placed${pageCrop?.trimmed ? " (blank margins clipped losslessly)" : ""}`,
             );
           }
 

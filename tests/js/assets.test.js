@@ -129,6 +129,14 @@ describe("frontend asset paths", () => {
     expect(exporter).toContain("output.embedPage(sourcePage, bounds)");
     expect(exporter).toContain("previewBounds.x");
   });
+  test("booklet crop result remains available after per-page cleanup", () => {
+    const booklet = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-scan.js"), "utf8");
+    const pageLoop = booklet.slice(booklet.indexOf("for (let cell ="), booklet.indexOf("pageImages.push"));
+
+    expect(pageLoop).toMatch(/let pageCrop = null;\s*try\s*\{/);
+    expect(pageLoop).toContain("pageCrop = detectPdfPageContentCrop(");
+    expect(pageLoop).toContain("pageCrop?.trimmed");
+  });
   test("ES module imports resolve to existing files", () => {
     const jsRoot = join(STATIC, "js");
     const files = [];
