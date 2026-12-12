@@ -24,8 +24,8 @@ rscan/scanner/             the image pipeline (constants, geometry, photometry,
                            preprocessing, postprocessing, reference, image_io,
                            pipeline)
 rscan/pdf/                 renderer (pages), assembler (PDF out)
-static/js/core|api|ui      frontend infrastructure
-static/js/features         image-scan + pdf-scan flows
+public/static/js/core|api|ui shared frontend infrastructure
+public/static/js/features  image-scan, pdf-scan, auto-crop, booklet, pdf-shared
 static/js/workers          OpenCV.js workers, geometry port, engine loader
 templates/layouts|partials Jinja layout + shared UI shell
 tests/unit|integration|js|parity|fixtures
@@ -33,12 +33,15 @@ scripts/                   build.ts, check.ts, fixture generators, quality gate
 RScan/Python/scan/         legacy compat shims (documented in AGENTS.md §16)
 ```
 
-## The three flows
+## The four user-facing tools
 
-1. images: `POST /api/scan` → image_scan_service → scanner.pipeline → JPEG.
-2. server PDF: `POST /api/scan-pdf-start` → job thread → renderer → pipeline →
-   assembler → SSE `loading/detected/scanning/page_done/assembling/done`.
-3. on-device PDF: `/scan-pdf` → pdf.js → worker (OpenCV.js) → pdf-lib → blob.
+1. Scan Images (`/`): image-only selection → `POST /api/scan` → JPEG pages.
+2. Scan PDF (`/scan-pdf`): local pdf.js → OpenCV worker → pdf-lib.
+3. Auto Crop (`/auto-crop`): local PDF/image content detection → crop → A4 PDF.
+4. Booklet 9-up (`/booklet`): original PDF page objects → front/back A4 sheets.
+
+The server-side PDF API endpoints remain available for compatibility, but no
+browser page uses the server PDF job flow.
 
 ## The one thing that is easy to get wrong
 
