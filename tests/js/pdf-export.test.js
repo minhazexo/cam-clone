@@ -69,7 +69,8 @@ describe("appendOriginalPdfPage", () => {
     const bytes = await output.save();
     const pdfText = Buffer.from(bytes).toString("latin1");
     expect(pdfText).toContain("/Subtype /Form");
-    expect(pdfText).toContain("/Subtype /Image");
+    // The embedded Form XObject must retain a reference to the source page image.
+    expect(pdfText).toMatch(/\/Image-[A-Za-z0-9]+ \d+ 0 R/);
 
     const reopened = await PDFDocument.load(bytes);
     expect(reopened.getPageCount()).toBe(1);

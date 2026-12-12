@@ -26,7 +26,7 @@ function CROP() {
  *
  * Works in RGB: the pipeline math is channel-symmetric, so BGR<->RGB order does
  * not matter. Worker protocol: onmessage {width,height,pixels:ArrayBuffer RGBA,
- * mode?} -> posts {width,height,pixels:ArrayBuffer RGBA, stats:{sharpness}}.
+ * mode?} -> posts {width,height,pixels:ArrayBuffer RGBA, cropBox?, stats:{sharpness}}.
  * `mode: 'flat'` runs the photometry-only path (processImage) for rendered PDF
  * pages, which are already rectified; the default runs the full photo pipeline
  * (processPage).
@@ -380,14 +380,12 @@ function percentileOf(data, q) {
   return 255;
 }
 
-// Paint long straight lines out of the frame.
-//
-// The photographed sheet keeps a dark border line, a shadow crease and the
-// spiral binding; the old scan frame is a line too. Those lines cross the paper
-// gap between the sheet and the next page and glue the two ink profiles
-// together, so the content box grew over the neighbouring page. A Hough pass
-// finds the straight runs (a pen stroke never forms one) and their pixels are
-// replaced with paper.
+// Crop a page without editing source pixels.
+// The pure-JS detector suppresses only verified repeated notebook rules while
+// measuring geometry. The original RGB buffer is then copied to the detected
+// rectangle unchanged (unless the user explicitly enables paper whitening).
+// PDF callers opt into distant components because PDF page boundaries are
+// already known; camera-image callers keep the neighbouring-sheet guard.
 function cropPage(rgba, w, h, clean, cropOptions) {
   var bytes = rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba);
   if (bytes.length !== w * h * 4) {

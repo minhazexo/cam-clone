@@ -78,7 +78,7 @@ describe("frontend asset paths", () => {
   test("uses conservative ruling analysis without modifying source pixels", () => {
     const worker = readFileSync(join(STATIC, "js", "workers", "scan-worker-v2.js"), "utf8");
     const detector = readFileSync(join(STATIC, "js", "workers", "crop-detect.js"), "utf8");
-    expect(worker).toContain("CROP().detectContentBox(bytes, w, h)");
+    expect(worker).toContain("CROP().detectContentBox(bytes, w, h, cropOptions)");
     expect(worker).not.toContain("function blankLongLines");
     expect(detector).toContain("var repeatedRules");
     expect(detector).toContain("var hasTableGrid");
