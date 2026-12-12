@@ -6,14 +6,14 @@
  * was in the source file. Nothing is uploaded.
  *
  * Composition root only — the layout lives in
- * `features/pdf-scan/booklet-scan.js`.
+ * `features/booklet/booklet-scan.js`.
  */
 
 import { ACCEPT } from "./core/constants.js";
 import { $, downloadUrl, onReady, safeFilename } from "./core/dom.js";
 import { logger, setDebug } from "./core/logger.js";
 import { getState, resetResults, setLocalPdfBlob } from "./core/state.js";
-import { runBookletImpose } from "./features/pdf-scan/booklet-scan.js";
+import { runBookletImpose } from "./features/booklet/booklet-scan.js";
 import { notifyError } from "./ui/notifications.js";
 import { createProcessingPanel } from "./ui/progress.js";
 import { renderLocalPageGrid, setDownloadAllHandler } from "./ui/results.js";
