@@ -75,6 +75,12 @@ describe("frontend asset paths", () => {
     }
   });
 
+  test("auto-crop suppresses ruled lines for detection without erasing dark ink", () => {
+    const worker = readFileSync(join(STATIC, "js", "workers", "scan-worker-v2.js"), "utf8");
+    expect(worker).toContain("var detectRgb = new Uint8Array(rgb)");
+    expect(worker).toContain("if (detectRgb)");
+    expect(worker).toContain("grayData[q] <= preserveInkBelow");
+  });
   test("ES module imports resolve to existing files", () => {
     const jsRoot = join(STATIC, "js");
     const files = [];

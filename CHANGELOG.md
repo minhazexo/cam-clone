@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Tiny isolated specks, distant neighbouring-page content and repeated notebook
   spiral rings remain filtered as scan artifacts. The crop boundary is also
   clamped inside a detected binding run, including connected edge-shadow areas.
+- Long notebook rules are removed on a separate detection copy. The final image
+  preserves darker pen strokes crossing those lines, avoiding cut-off letters,
+  equations and diagram strokes.
 - Input and cropped canvases are released across success and failure paths.
   PDF page/document handles and decoded ImageBitmap memory are cleaned up,
   and oversized multi-image batches are rejected before scanning.

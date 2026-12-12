@@ -388,7 +388,7 @@ function percentileOf(data, q) {
 // together, so the content box grew over the neighbouring page. A Hough pass
 // finds the straight runs (a pen stroke never forms one) and their pixels are
 // replaced with paper.
-function blankLongLines(rgb, w, h) {
+function blankLongLines(rgb, w, h, detectRgb) {
   var src = cv.matFromArray(h, w, cv.CV_8UC3, rgb);
   var gray = new cv.Mat();
   var blur = new cv.Mat();
@@ -420,9 +420,20 @@ function blankLongLines(rgb, w, h) {
     }
     if (!found) return rgb;
     var paper = percentileOf(gray.data, 0.75);
+    // Suppress every detected line pixel in the detection copy so blank
+    // ruled rows do not expand the content bounding box.
     var m = mask.data;
+    var grayData = gray.data;
+    var preserveInkBelow = Math.max(100, paper - 85);
     for (var p = 0, q = 0; q < m.length; p += 3, q += 1) {
       if (!m[q]) continue;
+      if (detectRgb) {
+        detectRgb[p] = paper;
+        detectRgb[p + 1] = paper;
+        detectRgb[p + 2] = paper;
+      }
+      // Keep dark pen strokes where they overlap the long rule.
+      if (grayData[q] <= preserveInkBelow) continue;
       rgb[p] = paper;
       rgb[p + 1] = paper;
       rgb[p + 2] = paper;
@@ -442,16 +453,16 @@ function cropPage(rgba, w, h, clean) {
   }
   var rgb = rgbOfRgba(bytes, w, h);
 
-  // The sheet border line, its shadow crease, the old scan frame and the
-  // spiral binding are long straight lines. They cross the paper gap between
-  // the sheet and the next page and glue the two ink masses together, so
-  // they are painted out before the content box is measured.
-  blankLongLines(rgb, w, h);
+  // Remove long notebook rules and edge artifacts from the detection image,
+  // but keep the original dark pen pixels in the output image. A rule often
+  // runs through handwritten strokes; whitening it on the output can cut
+  // Bengali characters and equations into visible horizontal gaps.
+  var detectRgb = new Uint8Array(rgb);
+  blankLongLines(rgb, w, h, detectRgb);
 
-  // Detect on the original tones: the clean flatten is for the output look,
-  // and its local-mean division can make neighbouring paper and pen look
-  // alike, which would confuse the box.
-  var box = CROP().detectContentBox(rgbaOfRgb(rgb, w, h), w, h);
+  // Detect on the line-suppressed copy; photometric cleaning is applied only
+  // after the crop bounds are fixed.
+  var box = CROP().detectContentBox(rgbaOfRgb(detectRgb, w, h), w, h);
 
   if (clean) {
     var srcMat = cv.matFromArray(h, w, cv.CV_8UC3, rgb);

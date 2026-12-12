@@ -165,12 +165,14 @@ PDF / image
   → pdf.js render (AUTO_CROP.profile: 200 DPI + the full profile's caps)
      or image decode into the same pixel budget
   → scan worker `mode: "crop"`
-       · optional flattenPaper (`clean: true`): divide by a large-window blur
-         so paper and desk go white, then fade bright paper to neutral
-         (no chroma boost, no black-point stretch: phone noise stays grey)
-       · crop-detect.js: content box from the original page tones (pure JS,
-         unit-tested); dominant ink mass plus credible disconnected regions
-       · optional flattenPaper runs after detection, preserving the crop bounds
+       · blankLongLines builds a line-suppressed detection copy; on the output
+         copy it whitens only light rule/shadow pixels and retains darker pen
+         strokes that cross notebook rules
+       · crop-detect.js measures the content box on the detection copy (pure
+         JS, unit-tested); dominant ink mass plus credible disconnected regions
+       · optional flattenPaper (`clean: true`) runs on the output copy after
+         bounds are fixed: divide by a large-window blur to whiten paper and
+         fade bright paper to neutral without boosting camera noise
   → pdf-export.js `pageMode: "a4-margin"`: A4, aspect-fit inside a 5% margin,
      centred, no frame
 ```
