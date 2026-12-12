@@ -165,14 +165,14 @@ PDF / image
   → pdf.js render (AUTO_CROP.profile: 200 DPI + the full profile's caps)
      or image decode into the same pixel budget
   → scan worker `mode: "crop"`
-       · blankLongLines builds a line-suppressed detection copy; on the output
-         copy it whitens only light rule/shadow pixels and retains darker pen
-         strokes that cross notebook rules
-       · crop-detect.js measures the content box on the detection copy (pure
-         JS, unit-tested); dominant ink mass plus credible disconnected regions
-       · optional flattenPaper (`clean: true`) runs on the output copy after
-         bounds are fixed: divide by a large-window blur to whiten paper and
-         fade bright paper to neutral without boosting camera noise
+       · crop-detect.js estimates repeated notebook rules from dense row
+         coverage and regular spacing; a lone graph axis is retained
+       · overlapping vertical separators protect table grids from line masking
+       · the detector ignores confirmed rule rows only in its geometry pass;
+         it never edits the original pixels or erases handwritten strokes
+       · optional flattenPaper (`clean: true`) runs on the cropped source pixels:
+         divide by a large-window blur to whiten paper and fade bright paper
+         to neutral without boosting camera noise
   → pdf-export.js `pageMode: "a4-margin"`: A4, aspect-fit inside a 5% margin,
      centred, no frame
 ```
@@ -186,6 +186,11 @@ flow:
   saturated in colour (photos and coloured stamps survive);
 * pixels inside the outer 1.2% edge band are excluded from the content mass,
   preventing a thin frame at the page boundary from dominating the crop;
+* repeated near-full-width rows are considered notebook rules only when at least
+  six rows span 25% of the page and their gaps fit a regular base-spacing model;
+  missing rows are allowed as integer multiples of that spacing;
+* two long vertical separators whose strokes overlap protect a table grid, and
+  a single graph axis is never enough to suppress the horizontal rows;
 * the detector anchors on the largest connected ink component, then includes
   disconnected components whose ink mass is at least 0.5% of the dominant
   component. This preserves separate headings, diagrams, columns and footers

@@ -75,11 +75,13 @@ describe("frontend asset paths", () => {
     }
   });
 
-  test("auto-crop suppresses ruled lines for detection without erasing dark ink", () => {
+  test("uses conservative ruling analysis without modifying source pixels", () => {
     const worker = readFileSync(join(STATIC, "js", "workers", "scan-worker-v2.js"), "utf8");
-    expect(worker).toContain("var detectRgb = new Uint8Array(rgb)");
-    expect(worker).toContain("if (detectRgb)");
-    expect(worker).toContain("grayData[q] <= preserveInkBelow");
+    const detector = readFileSync(join(STATIC, "js", "workers", "crop-detect.js"), "utf8");
+    expect(worker).toContain("CROP().detectContentBox(bytes, w, h)");
+    expect(worker).not.toContain("function blankLongLines");
+    expect(detector).toContain("var repeatedRules");
+    expect(detector).toContain("var hasTableGrid");
   });
   test("ES module imports resolve to existing files", () => {
     const jsRoot = join(STATIC, "js");

@@ -388,64 +388,6 @@ function percentileOf(data, q) {
 // together, so the content box grew over the neighbouring page. A Hough pass
 // finds the straight runs (a pen stroke never forms one) and their pixels are
 // replaced with paper.
-function blankLongLines(rgb, w, h, detectRgb) {
-  var src = cv.matFromArray(h, w, cv.CV_8UC3, rgb);
-  var gray = new cv.Mat();
-  var blur = new cv.Mat();
-  var edges = new cv.Mat();
-  var mask = null;
-  var lines = null;
-  try {
-    cv.cvtColor(src, gray, cv.COLOR_RGB2GRAY);
-    cv.GaussianBlur(gray, blur, new cv.Size(5, 5), 0);
-    cv.Canny(blur, edges, 40, 120);
-    lines = new cv.Mat();
-    var minLen = Math.max(20, Math.round(Math.min(w, h) * 0.18));
-    cv.HoughLinesP(edges, lines, 1, Math.PI / 180, 60, minLen, 10);
-    mask = new cv.Mat.zeros(h, w, cv.CV_8UC1);
-    var data = lines.data32S;
-    var found = 0;
-    for (var i = 0; i + 3 < data.length; i += 4) {
-      var x1 = data[i], y1 = data[i + 1], x2 = data[i + 2], y2 = data[i + 3];
-      var dx = Math.abs(x2 - x1), dy = Math.abs(y2 - y1);
-      // Sheet borders are near-vertical or near-horizontal; anything else is
-      // a stroke or a shadow, which must stay.
-      if (dx > dy * 2) {
-        cv.line(mask, new cv.Point(x1, y1), new cv.Point(x2, y2), new cv.Scalar(255), 5);
-        found++;
-      } else if (dy > dx * 2) {
-        cv.line(mask, new cv.Point(x1, y1), new cv.Point(x2, y2), new cv.Scalar(255), 5);
-        found++;
-      }
-    }
-    if (!found) return rgb;
-    var paper = percentileOf(gray.data, 0.75);
-    // Suppress every detected line pixel in the detection copy so blank
-    // ruled rows do not expand the content bounding box.
-    var m = mask.data;
-    var grayData = gray.data;
-    var preserveInkBelow = Math.max(100, paper - 85);
-    for (var p = 0, q = 0; q < m.length; p += 3, q += 1) {
-      if (!m[q]) continue;
-      if (detectRgb) {
-        detectRgb[p] = paper;
-        detectRgb[p + 1] = paper;
-        detectRgb[p + 2] = paper;
-      }
-      // Keep dark pen strokes where they overlap the long rule.
-      if (grayData[q] <= preserveInkBelow) continue;
-      rgb[p] = paper;
-      rgb[p + 1] = paper;
-      rgb[p + 2] = paper;
-    }
-    return rgb;
-  } finally {
-    [src, gray, blur, edges, mask, lines].forEach(function (mat) {
-      try { if (mat && !mat.isDeleted()) mat.delete(); } catch (e) { /*noop*/ }
-    });
-  }
-}
-
 function cropPage(rgba, w, h, clean) {
   var bytes = rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba);
   if (bytes.length !== w * h * 4) {
@@ -453,16 +395,10 @@ function cropPage(rgba, w, h, clean) {
   }
   var rgb = rgbOfRgba(bytes, w, h);
 
-  // Remove long notebook rules and edge artifacts from the detection image,
-  // but keep the original dark pen pixels in the output image. A rule often
-  // runs through handwritten strokes; whitening it on the output can cut
-  // Bengali characters and equations into visible horizontal gaps.
-  var detectRgb = new Uint8Array(rgb);
-  blankLongLines(rgb, w, h, detectRgb);
-
-  // Detect on the line-suppressed copy; photometric cleaning is applied only
-  // after the crop bounds are fixed.
-  var box = CROP().detectContentBox(rgbaOfRgb(detectRgb, w, h), w, h);
+  // The pure-JS detector suppresses only verified repeated notebook-rule rows
+  // while calculating the crop box. It does not alter the source RGB pixels,
+  // so handwritten strokes, graph axes and table borders stay intact.
+  var box = CROP().detectContentBox(bytes, w, h);
 
   if (clean) {
     var srcMat = cv.matFromArray(h, w, cv.CV_8UC3, rgb);

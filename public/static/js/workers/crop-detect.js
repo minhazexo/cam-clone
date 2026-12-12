@@ -26,9 +26,14 @@
  *    and coloured ink that barely differ in brightness);
  *  - the outer `edgeBandRatio` band is ignored: that is the frame an earlier
  *    scan drew around the page image, not content;
+ *  - repeated, nearly full-width rows with regular spacing are classified as
+ *    notebook ruling and ignored only for crop geometry; a lone graph axis
+ *    is retained, and overlapping vertical separators protect table grids;
  *  - the dominant mass is trimmed at `trimQuantile` to drop small outliers;
  *    credible secondary regions keep their full bounds, and the combined
  *    rectangle is refined to the exact ink edges;
+ *  - the source RGBA pixels are read-only: ruling-line analysis never paints
+ *    over handwriting, graph strokes or table borders;
  *  - the box is padded slightly so glyph edges are never clipped, and it is
  *    abandoned (full page returned) when it would cover less than 1% of the
  *    page, which is noise rather than content.
@@ -61,6 +66,25 @@
     secondaryMinCells: 2,
     /** A secondary component must overlap or sit near the dominant x-range. */
     secondaryHorizontalGapRatio: 0.08,
+    /** A row this dense across the page may be a notebook ruling line. */
+    ruleRowCoverageRatio: 0.58,
+    /** Repeated ruled rows needed before suppressing them for crop geometry. */
+    ruleRowMinCount: 6,
+    /** Repeated rules must span this much of the page height. */
+    ruleRowMinSpanRatio: 0.25,
+    /** Fundamental ruling spacing bounds, relative to page height. */
+    ruleSpacingMinRatio: 0.015,
+    ruleSpacingMaxRatio: 0.09,
+    /** A gap should be close to an integer multiple of the base rule spacing. */
+    ruleSpacingToleranceRatio: 0.18,
+    /** Share of gaps that must fit the repeated-spacing model. */
+    ruleSpacingMinFitRatio: 0.65,
+    /** Vertical table rules must occupy this share of page height. */
+    verticalGridCoverageRatio: 0.20,
+    verticalGridMinRunRatio: 0.12,
+    /** Two vertical rules must overlap this much to protect a table grid. */
+    verticalGridMinOverlapRatio: 0.12,
+    verticalGridMinSpacingRatio: 0.07,
     /** Share of the dominant mass trimmed from each side before the exact fit. */
     trimQuantile: 0.005,
     /** A trim closer than this many cells keeps the untrimmed edge. */
@@ -157,22 +181,183 @@
       return mx - mn >= satMin;
     }
 
-    // Pass 2: ink cells on a coarse grid.
+    // Estimate notebook ruling from repeated, nearly full-width rows. A
+    // single long line (graph axis, underline, table edge) is not enough:
+    // notebook rules repeat at an approximately constant vertical spacing.
+    var bandCols = band;
+    var bandRows = band;
+    var usableWidth = Math.max(1, width - bandCols * 2);
+    var usableHeight = Math.max(1, height - bandRows * 2);
+    var rowInkCounts = new Int32Array(height);
+    var columnInkCounts = new Int32Array(width);
+    for (y = bandRows; y < height - bandRows; y++) {
+      var rowBaseRules = y * width * 4;
+      for (x = bandCols; x < width - bandCols; x++) {
+        if (!isInk(rowBaseRules + x * 4)) continue;
+        rowInkCounts[y]++;
+        columnInkCounts[x]++;
+      }
+    }
+
+    // Find dense horizontal rows and merge their one-to-three-pixel thickness.
+    var ruleRuns = [];
+    var ruleStart = -1;
+    for (y = bandRows; y < height - bandRows; y++) {
+      if (rowInkCounts[y] >= usableWidth * opts.ruleRowCoverageRatio) {
+        if (ruleStart < 0) ruleStart = y;
+      } else if (ruleStart >= 0) {
+        ruleRuns.push({
+          start: ruleStart,
+          end: y - 1,
+          center: (ruleStart + y - 1) / 2
+        });
+        ruleStart = -1;
+      }
+    }
+    if (ruleStart >= 0) {
+      ruleRuns.push({
+        start: ruleStart,
+        end: height - bandRows - 1,
+        center: (ruleStart + height - bandRows - 1) / 2
+      });
+    }
+
+    // A real table has vertical separators that continue through the same
+    // region as its horizontal rows. A graph normally has only one vertical
+    // axis; it must not disable notebook-rule detection or be mistaken for a
+    // table. Check the longest continuous vertical run and its overlap.
+    var columnRuns = [];
+    var columnStart = -1;
+    var minColumnInk = usableHeight * opts.verticalGridCoverageRatio;
+    // The outer 5% can contain spiral rings, page shadows and camera frames;
+    // only internal vertical runs are considered structural table separators.
+    var gridColumnStart = Math.max(bandCols, Math.round(width * 0.05));
+    var gridColumnEnd = Math.min(width - bandCols - 1, Math.round(width * 0.95) - 1);
+    for (x = gridColumnStart; x <= gridColumnEnd; x++) {
+      if (columnInkCounts[x] >= minColumnInk) {
+        if (columnStart < 0) columnStart = x;
+      } else if (columnStart >= 0) {
+        columnRuns.push({ start: columnStart, end: x - 1 });
+        columnStart = -1;
+      }
+    }
+    if (columnStart >= 0) {
+      columnRuns.push({ start: columnStart, end: gridColumnEnd });
+    }
+
+    var verticalRules = [];
+    for (i = 0; i < columnRuns.length; i++) {
+      var columnRun = columnRuns[i];
+      var verticalStart = -1;
+      var longestStart = -1;
+      var longestEnd = -1;
+      var longestLength = 0;
+      for (y = bandRows; y < height - bandRows; y++) {
+        var verticalFound = false;
+        var verticalBase = y * width * 4;
+        for (x = Math.max(bandCols, columnRun.start - 1);
+          x <= Math.min(width - bandCols - 1, columnRun.end + 1); x++) {
+          if (isInk(verticalBase + x * 4)) {
+            verticalFound = true;
+            break;
+          }
+        }
+        if (verticalFound) {
+          if (verticalStart < 0) verticalStart = y;
+        } else if (verticalStart >= 0) {
+          var verticalLength = y - verticalStart;
+          if (verticalLength > longestLength) {
+            longestLength = verticalLength;
+            longestStart = verticalStart;
+            longestEnd = y - 1;
+          }
+          verticalStart = -1;
+        }
+      }
+      if (verticalStart >= 0) {
+        var trailingLength = height - bandRows - verticalStart;
+        if (trailingLength > longestLength) {
+          longestLength = trailingLength;
+          longestStart = verticalStart;
+          longestEnd = height - bandRows - 1;
+        }
+      }
+      if (longestLength >= height * opts.verticalGridMinRunRatio) {
+        verticalRules.push({ x: Math.floor((columnRun.start + columnRun.end) / 2),
+          start: longestStart, end: longestEnd });
+      }
+    }
+
+    var hasTableGrid = false;
+    for (i = 0; i < verticalRules.length && !hasTableGrid; i++) {
+      for (var v = i + 1; v < verticalRules.length; v++) {
+        var leftRule = verticalRules[i];
+        var rightRule = verticalRules[v];
+        if (Math.abs(rightRule.x - leftRule.x) < width * opts.verticalGridMinSpacingRatio) continue;
+        var overlap = Math.min(leftRule.end, rightRule.end) - Math.max(leftRule.start, rightRule.start) + 1;
+        if (overlap >= height * opts.verticalGridMinOverlapRatio) {
+          hasTableGrid = true;
+          break;
+        }
+      }
+    }
+
+    // Estimate the base spacing robustly: missing/faint rules may produce a
+    // gap of 2x, 3x, ... the notebook's normal row interval.
+    var gaps = [];
+    for (i = 1; i < ruleRuns.length; i++) {
+      gaps.push(ruleRuns[i].center - ruleRuns[i - 1].center);
+    }
+    var sortedGaps = gaps.slice().sort(function (a, b) { return a - b; });
+    var rulePeriod = sortedGaps.length
+      ? sortedGaps[Math.floor(sortedGaps.length / 2)]
+      : 0;
+    var alignedGaps = 0;
+    if (rulePeriod > 0) {
+      for (i = 0; i < gaps.length; i++) {
+        var multiple = Math.max(1, Math.round(gaps[i] / rulePeriod));
+        var expectedGap = multiple * rulePeriod;
+        if (multiple <= 12 &&
+            Math.abs(gaps[i] - expectedGap) <= Math.max(3, rulePeriod * opts.ruleSpacingToleranceRatio)) {
+          alignedGaps++;
+        }
+      }
+    }
+    var regularGapRatio = gaps.length ? alignedGaps / gaps.length : 0;
+    var repeatedRules =
+      !hasTableGrid &&
+      ruleRuns.length >= opts.ruleRowMinCount &&
+      ruleRuns[ruleRuns.length - 1].center - ruleRuns[0].center >= height * opts.ruleRowMinSpanRatio &&
+      rulePeriod >= height * opts.ruleSpacingMinRatio &&
+      rulePeriod <= height * opts.ruleSpacingMaxRatio &&
+      regularGapRatio >= opts.ruleSpacingMinFitRatio;
+
+    // Ignore only repeated paper-rule rows while measuring the content box.
+    // The input image itself is never modified; handwriting and diagrams are
+    // preserved in the PDF output.
+    var ruledRows = new Uint8Array(height);
+    if (repeatedRules) {
+      for (i = 0; i < ruleRuns.length; i++) {
+        var markStart = Math.max(bandRows, ruleRuns[i].start - 1);
+        var markEnd = Math.min(height - bandRows - 1, ruleRuns[i].end + 1);
+        for (y = markStart; y <= markEnd; y++) ruledRows[y] = 1;
+      }
+    }
+
+    // Pass 2: ink cells on a coarse grid, excluding confirmed ruling rows.
     var cell = Math.max(6, Math.round(Math.min(width, height) * opts.cellRatio));
     var gw = Math.ceil(width / cell);
     var gh = Math.ceil(height / cell);
     var cellInk = new Int32Array(gw * gh);
     var cellArea = new Int32Array(gw * gh);
-    var bandCols = band;
-    var bandRows = band;
-    for (y = 0; y < height; y++) {
+
+    for (y = bandRows; y < height - bandRows; y++) {
+      if (ruledRows[y]) continue;
       var gy = (y / cell) | 0;
       var rowBase = y * width * 4;
-      var inRows = y >= bandRows && y < height - bandRows;
-      for (x = 0; x < width; x++) {
+      for (x = bandCols; x < width - bandCols; x++) {
         var ci = gy * gw + ((x / cell) | 0);
         cellArea[ci]++;
-        if (!inRows || x < bandCols || x >= width - bandCols) continue;
         if (isInk(rowBase + x * 4)) cellInk[ci]++;
       }
     }
@@ -397,7 +582,7 @@
     var startY = gy0 * cell;
     var endY = Math.min(height - 1, (gy1 + 1) * cell - 1);
     for (y = startY; y <= endY; y++) {
-      if (y < bandRows || y >= height - bandRows) continue;
+      if (y < bandRows || y >= height - bandRows || ruledRows[y]) continue;
       var rowBase2 = y * width * 4;
       for (x = startX; x <= endX; x++) {
         if (x < bandCols || x >= width - bandCols) continue;

@@ -111,10 +111,8 @@ describe("detectContentBox", () => {
     const height = 1500;
     const pixels = blankPage(width, height);
 
-    // Long text-like rows form the page content, separated from the spiral.
-    for (let y = 120; y < 1410; y += 48) {
-      fillRect(pixels, width, 140, y, 1049, y + 2, 20, 20, 20);
-    }
+    // A dense notebook page body is separated from the binding by a broad gap.
+    fillRect(pixels, width, 140, 120, 1049, 1409, 20, 20, 20);
 
     // Thin, repeated rings near the right edge mimic a notebook spiral.
     for (let y = 35; y < 1470; y += 58) {
@@ -129,6 +127,68 @@ describe("detectContentBox", () => {
     expect(box.cropped).toBe(true);
     expect(box.x).toBeLessThanOrEqual(140);
     expect(box.x + box.width).toBeLessThan(1120);
+  });
+  test("suppresses repeated notebook ruling rows for crop bounds", () => {
+    const width = 400;
+    const height = 500;
+    const pixels = blankPage(width, height);
+
+    // Regular full-width notebook rules create a false full-page bounding box.
+    for (let y = 70; y <= 430; y += 40) {
+      fillRect(pixels, width, 0, y, width - 1, y, 80, 80, 80);
+    }
+
+    // Handwriting is represented by separated word/stroke blocks between rules.
+    for (let line = 0; line < 8; line += 1) {
+      const y = 90 + line * 40;
+      fillRect(pixels, width, 80, y, 145, y + 7, 20, 20, 20);
+      fillRect(pixels, width, 165, y, 230, y + 7, 20, 20, 20);
+    }
+
+    const box = detectContentBox(pixels, width, height);
+
+    expect(box.cropped).toBe(true);
+    expect(box.x).toBeGreaterThan(50);
+    expect(box.x + box.width).toBeGreaterThanOrEqual(230);
+    expect(box.x + box.width).toBeLessThan(250);
+  });
+
+  test("keeps a single long graph axis instead of treating it as notebook ruling", () => {
+    const width = 400;
+    const height = 500;
+    const pixels = blankPage(width, height);
+    fillRect(pixels, width, 20, 250, 379, 251, 20, 20, 20);
+    fillRect(pixels, width, 100, 150, 101, 350, 20, 20, 20);
+    fillRect(pixels, width, 105, 170, 290, 330, 30, 30, 30);
+
+    const box = detectContentBox(pixels, width, height);
+
+    expect(box.cropped).toBe(true);
+    expect(box.x).toBeLessThanOrEqual(20);
+    expect(box.x + box.width).toBeGreaterThanOrEqual(380);
+  });
+
+  test("preserves a table grid with overlapping vertical separators", () => {
+    const width = 400;
+    const height = 500;
+    const pixels = blankPage(width, height);
+
+    for (let y = 80; y <= 400; y += 40) {
+      fillRect(pixels, width, 35, y, 365, y + 1, 20, 20, 20);
+    }
+    fillRect(pixels, width, 150, 80, 151, 400, 20, 20, 20);
+    fillRect(pixels, width, 260, 80, 261, 400, 20, 20, 20);
+    fillRect(pixels, width, 55, 120, 125, 130, 20, 20, 20);
+    fillRect(pixels, width, 175, 190, 245, 200, 20, 20, 20);
+    fillRect(pixels, width, 280, 320, 345, 330, 20, 20, 20);
+
+    const box = detectContentBox(pixels, width, height);
+
+    expect(box.cropped).toBe(true);
+    expect(box.x).toBeLessThanOrEqual(35);
+    expect(box.x + box.width).toBeGreaterThanOrEqual(365);
+    expect(box.y).toBeLessThanOrEqual(80);
+    expect(box.y + box.height).toBeGreaterThanOrEqual(400);
   });
   test("returns the whole page when the content is already full-bleed", () => {
     const width = 300;
