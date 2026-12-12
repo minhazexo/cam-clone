@@ -252,10 +252,75 @@
     var gy0 = edge(ys, opts.trimQuantile, ys[0], ys[ys.length - 1]);
     var gy1 = edge(ys, 1 - opts.trimQuantile, ys[0], ys[ys.length - 1]);
 
+    // Identify repetitive spiral/ring binding marks near either outside edge.
+    // They form many small, similarly aligned components down one side of
+    // notebook scans. Treating each as meaningful content would keep the
+    // binding in the crop even though the actual writing starts inward.
+    var edgeLimit = Math.round(width * 0.06);
+    var bindingCandidates = { left: [], right: [] };
+    for (i = 0; i < components.length; i++) {
+      component = components[i];
+      if (component === bestComponent || component.cells.length > 36 ||
+          component.mass > bestMass * 0.05) continue;
+      var candidateXs = [];
+      var candidateYs = [];
+      for (j = 0; j < component.cells.length; j++) {
+        candidateXs.push(component.cells[j] % gw);
+        candidateYs.push((component.cells[j] / gw) | 0);
+      }
+      var minX = Math.min.apply(null, candidateXs) * cell;
+      var maxX = Math.min(width - 1, (Math.max.apply(null, candidateXs) + 1) * cell - 1);
+      var minY = Math.min.apply(null, candidateYs) * cell;
+      var maxY = Math.min(height - 1, (Math.max.apply(null, candidateYs) + 1) * cell - 1);
+      if (maxX - minX + 1 > width * 0.055 || maxY - minY + 1 > height * 0.03) continue;
+      if (maxX < edgeLimit) {
+        bindingCandidates.left.push({ component: component, minY: minY, maxY: maxY, minX: minX, maxX: maxX, centerX: (minX + maxX) / 2 });
+      } else if (minX > width - 1 - edgeLimit) {
+        bindingCandidates.right.push({ component: component, minY: minY, maxY: maxY, minX: minX, maxX: maxX, centerX: (minX + maxX) / 2 });
+      }
+    }
+    var bindingComponents = [];
+    var bindingZones = [];
+    var bindingCropLimits = { minX: null, maxX: null };
+    [bindingCandidates.left, bindingCandidates.right].forEach(function (candidates, sideIndex) {
+      if (candidates.length < 6) return;
+      var minY = height;
+      var maxY = 0;
+      var centerTotal = 0;
+      for (var c = 0; c < candidates.length; c++) {
+        minY = Math.min(minY, candidates[c].minY);
+        maxY = Math.max(maxY, candidates[c].maxY);
+        centerTotal += candidates[c].centerX;
+      }
+      var centerMean = centerTotal / candidates.length;
+      var variance = 0;
+      for (c = 0; c < candidates.length; c++) {
+        var delta = candidates[c].centerX - centerMean;
+        variance += delta * delta;
+      }
+      var centerStd = Math.sqrt(variance / candidates.length);
+      if (maxY - minY < height * 0.25 || centerStd > edgeLimit * 0.35) return;
+      bindingZones.push({
+        side: sideIndex === 0 ? "left" : "right",
+        minY: minY,
+        maxY: maxY
+      });
+      if (sideIndex === 0) {
+        var bindingRight = 0;
+        for (c = 0; c < candidates.length; c++) bindingRight = Math.max(bindingRight, candidates[c].maxX);
+        bindingCropLimits.minX = bindingRight;
+      } else {
+        var bindingLeft = width - 1;
+        for (c = 0; c < candidates.length; c++) bindingLeft = Math.min(bindingLeft, candidates[c].minX);
+        bindingCropLimits.maxX = bindingLeft;
+      }
+      for (c = 0; c < candidates.length; c++) bindingComponents.push(candidates[c].component);
+    });
+
     // Include meaningful disconnected regions without letting one or two
     // isolated cells (dust, compression specks) pull the crop to the edge.
-    // Requiring horizontal proximity also prevents text on a neighbouring
-    // sheet in a phone photo from being merged into this page's crop.
+    // Requiring horizontal proximity also prevents a neighbouring page
+    // from being merged into this page's content box.
     var dominantGX0 = gx0;
     var dominantGX1 = gx1;
     var maxSecondaryHorizontalGap = Math.max(1, Math.round(gw * opts.secondaryHorizontalGapRatio));
@@ -263,8 +328,41 @@
     for (i = 0; i < components.length; i++) {
       component = components[i];
       if (component === bestComponent ||
+          bindingComponents.indexOf(component) !== -1 ||
           component.cells.length < opts.secondaryMinCells ||
           component.mass < minSecondaryMass) continue;
+
+      // The lower/upper end of a spiral binding can touch a small corner
+      // border fragment. When a repeated binding cluster is confirmed, ignore
+      // only tiny edge-side continuations in that same vertical band.
+      var componentMinGX = gw;
+      var componentMaxGX = 0;
+      var componentMinGY = gh;
+      var componentMaxGY = 0;
+      for (j = 0; j < component.cells.length; j++) {
+        var edgeCell = component.cells[j];
+        var edgeX = edgeCell % gw;
+        var edgeY = (edgeCell / gw) | 0;
+        if (edgeX < componentMinGX) componentMinGX = edgeX;
+        if (edgeX > componentMaxGX) componentMaxGX = edgeX;
+        if (edgeY < componentMinGY) componentMinGY = edgeY;
+        if (edgeY > componentMaxGY) componentMaxGY = edgeY;
+      }
+      var componentLeft = componentMinGX * cell;
+      var componentRight = Math.min(width - 1, (componentMaxGX + 1) * cell - 1);
+      var componentTop = componentMinGY * cell;
+      var componentBottom = Math.min(height - 1, (componentMaxGY + 1) * cell - 1);
+      var continuesBinding = bindingZones.some(function (zone) {
+        var nearSide = zone.side === "left"
+          ? componentLeft < width * 0.15
+          : componentRight > width * 0.85;
+        var smallEdgeFragment = componentRight - componentLeft + 1 <= width * 0.15 &&
+          componentBottom - componentTop + 1 <= height * 0.03;
+        var nearBindingRun = componentBottom >= zone.minY - height * 0.03 &&
+          componentTop <= zone.maxY + height * 0.03;
+        return nearSide && smallEdgeFragment && nearBindingRun;
+      });
+      if (continuesBinding) continue;
 
       var minCellX = gw;
       var maxCellX = 0;
@@ -319,6 +417,18 @@
         rx1 >= width - 1 - band && ry1 >= height - 1 - band) {
       return full(background, threshold);
     }
+
+    // Clamp the crop to the inner side of a confirmed spiral-binding run.
+    // This also removes edge-shadow components that connect several rings
+    // into one large component (and therefore cannot be filtered individually).
+    var bindingPadX = Math.max(2, Math.round(width * opts.padRatio));
+    if (bindingCropLimits.minX !== null) {
+      rx0 = Math.max(rx0, bindingCropLimits.minX + bindingPadX + 1);
+    }
+    if (bindingCropLimits.maxX !== null) {
+      rx1 = Math.min(rx1, bindingCropLimits.maxX - bindingPadX - 1);
+    }
+    if (rx1 < rx0) return full(background, threshold);
 
     var boxW = rx1 - rx0 + 1;
     var boxH = ry1 - ry0 + 1;

@@ -188,6 +188,9 @@ flow:
   disconnected components whose ink mass is at least 0.5% of the dominant
   component. This preserves separate headings, diagrams, columns and footers
   while ignoring tiny isolated dust/compression specks and distant side-by-side pages;
+* repeated small components aligned down either outside edge are classified as
+  spiral binding; their inner edge clamps the crop so rings and connected edge
+  shadows do not survive as page content;
   secondary regions must overlap or sit within 8% of the page width from the
   dominant region's horizontal bounds;
 * the dominant component is percentile-trimmed to reject small outliers,

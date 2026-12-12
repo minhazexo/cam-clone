@@ -106,6 +106,30 @@ describe("detectContentBox", () => {
     expect(box.x).toBeLessThanOrEqual(80);
     expect(box.x + box.width).toBeLessThan(260);
   });
+  test("removes a repeated spiral binding run without cropping the page text", () => {
+    const width = 1200;
+    const height = 1500;
+    const pixels = blankPage(width, height);
+
+    // Long text-like rows form the page content, separated from the spiral.
+    for (let y = 120; y < 1410; y += 48) {
+      fillRect(pixels, width, 140, y, 1049, y + 2, 20, 20, 20);
+    }
+
+    // Thin, repeated rings near the right edge mimic a notebook spiral.
+    for (let y = 35; y < 1470; y += 58) {
+      fillRect(pixels, width, 1140, y, 1181, y, 20, 20, 20);
+      fillRect(pixels, width, 1140, y + 19, 1181, y + 19, 20, 20, 20);
+      fillRect(pixels, width, 1140, y, 1140, y + 19, 20, 20, 20);
+      fillRect(pixels, width, 1181, y, 1181, y + 19, 20, 20, 20);
+    }
+
+    const box = detectContentBox(pixels, width, height);
+
+    expect(box.cropped).toBe(true);
+    expect(box.x).toBeLessThanOrEqual(140);
+    expect(box.x + box.width).toBeLessThan(1120);
+  });
   test("returns the whole page when the content is already full-bleed", () => {
     const width = 300;
     const height = 400;
