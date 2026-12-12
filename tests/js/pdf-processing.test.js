@@ -6,7 +6,7 @@
  * the pipeline cannot release its large source canvas without erasing output.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { cropCanvas } from "../../public/static/js/features/pdf-scan/pdf-processing.js";
+import { cropCanvas } from "../../public/static/js/features/pdf-shared/pdf-processing.js";
 
 const originalDocument = globalThis.document;
 const originalImageData = globalThis.ImageData;
