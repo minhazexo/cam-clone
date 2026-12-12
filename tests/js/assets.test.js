@@ -85,6 +85,20 @@ describe("frontend asset paths", () => {
     expect(detector).toContain("allowDistantRegions: false");
     expect(worker).toContain("allowDistantRegions: msg.allowDistantRegions === true");
   });
+  test("booklet keeps the legacy duplex order and does not flatten the A4 sheet", () => {
+    const booklet = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-scan.js"), "utf8");
+    const layout = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-layout.js"), "utf8");
+    const exporter = readFileSync(join(STATIC, "js", "features", "pdf-scan", "pdf-export.js"), "utf8");
+
+    expect(booklet).toContain("...PDF_PROFILES.full");
+    expect(booklet).toContain("buildBookletPlan(total)");
+    expect(booklet).toContain("await sheet.addCell(canvas, cell)");
+    expect(booklet).not.toContain("drawCell(sheet, canvas, cell)");
+    expect(layout).toContain("IMPOSITION_FRONT");
+    expect(layout).toContain("IMPOSITION_BACK");
+    expect(exporter).toContain("output.embedPng(pngBytes)");
+    expect(exporter).toContain("getImpositionCellRect");
+  });
   test("ES module imports resolve to existing files", () => {
     const jsRoot = join(STATIC, "js");
     const files = [];

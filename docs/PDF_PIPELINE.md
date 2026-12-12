@@ -203,27 +203,35 @@ than rebuilt from the rendered canvas. For image input, PNG output is lossless
 relative to the decoded source pixels.
 ## 9-up booklet (`/booklet`)
 
-A layout-only tool, deliberately separate from the scan flow: it places pages
-9 per A4 side (front and back) and never runs the scan worker, so the pages
-keep their own ink, contrast and colour. Re-scanning to get the layout was the
-old behaviour, and it darkened every page as a side effect.
+A layout-only tool, deliberately separate from the scan flow. It places each
+group of 18 source pages on two portrait A4 sheets, with no scan worker or
+image enhancement.
 
 ```
-pdf.js render (one page at a time, ~150 DPI)
-  → drawn into cell 0..8 of a white A4 sheet canvas (aspect-fit, centred)
-  → FRONT sheet = IMPOSITION_FRONT cells, BACK sheet = IMPOSITION_BACK cells
-  → one JPEG per sheet → pdf-lib A4 portrait page, no frame
+pdf.js render at the /scan-pdf profile (200 DPI, same memory caps)
+  → one source page at a time
+  → embed that page as an individual PNG image in its own A4 cell
+  → front A4 page, then back A4 page
+  → repeat for each 18-page group
 ```
 
-A group is 18 source pages (`IMPOSITION_GROUP`). FRONT holds the odd pages
-1, 3, 5 … and BACK holds 6, 4, 2, … so that flipping the sheet horizontally
-puts an odd page and its next even page on the two sides
-(`impositionBackIndex`, tested in `tests/js/imposition.test.js`). A partial
-last group leaves the missing cells blank.
+The front cell order is exactly `1,3,5 / 7,9,11 / 13,15,17`. The reverse
+order is exactly `6,4,2 / 12,10,8 / 18,16,14`. This matches the original
+front/back imposition code formerly used by `/scan-pdf`; `impositionBackIndex`
+proves that flipping the sheet horizontally (portrait A4, long-edge duplex)
+puts each odd page behind its next even page.
 
-Only one rendered page is alive at a time: each page is drawn into the sheet
-and freed before the next render, so memory stays flat for long documents.
-The page needs no WASM engine, so it opens and runs immediately.
+PDF output is **not** a screenshot of one composite A4 canvas. Each rendered
+source page is embedded separately as a lossless PNG at its full render
+resolution and positioned using the original PDF cell geometry. A small
+composite canvas is generated only for the results-grid preview; it is never
+used as the downloadable PDF page. This avoids the old 150-DPI full-sheet
+downsample and a second JPEG compression step.
+
+One full-size source canvas is alive at a time and is released immediately
+after its PNG is embedded. The preview canvas is also released after each
+front/back sheet. Partial final groups keep missing cells blank; every group
+still produces a front page followed by a back page.
 
 ## Failure modes
 

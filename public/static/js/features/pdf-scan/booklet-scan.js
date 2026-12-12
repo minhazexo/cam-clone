@@ -1,98 +1,48 @@
 /**
  * Front-9 / back-9 booklet builder (`/booklet`).
  *
- * One idea: a PDF goes in, A4 portrait sheets come out, each sheet holding 9
- * pages in a 3x3 grid. Each group of 18 pages becomes a FRONT sheet and a BACK
- * sheet, paired so that flipping the sheet horizontally puts an odd page and
- * its next even page on the two sides.
+ * Each 18-page group becomes two portrait A4 PDF pages. The cell order and
+ * PDF coordinates intentionally match the original /scan-pdf imposition
+ * implementation: pages are embedded separately into a 3x3 grid, not
+ * flattened into one low-resolution sheet bitmap.
  *
- * This flow only *lays pages out*. It never runs the scan worker, so the
- * pages keep their own ink, contrast and colour — nothing is darkened or
- * "inked up". Enhancement stays on `/scan-pdf`, where it belongs.
+ * This remains a layout-only flow: no scan worker or image enhancement runs.
+ * Source pages are rendered at the same 200 DPI profile as /scan-pdf, then
+ * embedded as individual lossless PNGs. Only the UI preview is composited.
  *
- *   pdf.js render (one page at a time, ~150 DPI)
- *     -> drawn into a third of the A4 sheet canvas
- *     -> one JPEG per sheet, appended with pdf-lib
- *
- * Nothing is uploaded, so only the local caps (250 MB / 250 pages) apply.
+ * One rendered source canvas is alive at a time, keeping memory bounded.
  */
 
-import {
-  IMPOSITION_BACK, IMPOSITION_FRONT, IMPOSITION_GROUP, LIMITS, PDF_PROFILES,
-} from "../../core/constants.js";
+import { LIMITS, PDF_PROFILES } from "../../core/constants.js";
 import { LocalPdfLimitError } from "../../core/errors.js";
 import { logger } from "../../core/logger.js";
+import { buildBookletPlan } from "./booklet-layout.js";
 import { openPdfDocument } from "./pdf-engine.js";
-import { appendPage, createOutputDocument, saveOutputDocument } from "./pdf-export.js";
+import {
+  beginImpositionSheet,
+  createOutputDocument,
+  saveOutputDocument,
+} from "./pdf-export.js";
 import { renderPageToCanvas } from "./pdf-renderer.js";
+
+/**
+ * The former /scan-pdf imposition branch rendered with PDF_PROFILES.full.
+ * Keep its 200-DPI render scale and memory caps, but do not run the scan
+ * worker: booklet output is layout-only and should not darken original ink.
+ */
+const BOOKLET_PROFILE = {
+  ...PDF_PROFILES.full,
+  name: "booklet",
+  useEngineLoader: false,
+  drawBorder: false,
+};
 
 /**
  * @typedef {import('./on-device-pdf-scan.js').ScanPanel} ScanPanel
  */
 
 /**
- * Booklet pages are one third of an A4 sheet wide, so 150 DPI keeps the small
- * text readable while staying far below the scan profile's memory budget.
- * `useEngineLoader` stays false: this flow has no worker and no engine.
- */
-const BOOKLET_PROFILE = {
-  ...PDF_PROFILES.full,
-  name: "booklet",
-  renderDpi: 150,
-  capWidthLarge: 1600,
-  capWidthSmall: 1000,
-  maxPagePixels: 4000000,
-  useEngineLoader: false,
-  jpegQuality: 0.85,
-  pageMode: "a4",
-  drawBorder: false,
-};
-
-/** A4 portrait sheet at 150 DPI; the grid is 3x3 cells. */
-const SHEET_WIDTH = 1240;
-const SHEET_HEIGHT = 1754;
-
-/** A blank white A4 sheet canvas. */
-function createSheetCanvas() {
-  const canvas = document.createElement("canvas");
-  canvas.width = SHEET_WIDTH;
-  canvas.height = SHEET_HEIGHT;
-  const context = canvas.getContext("2d");
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, SHEET_WIDTH, SHEET_HEIGHT);
-  return canvas;
-}
-
-/**
- * Draw one page into cell `index` (0..8, row-major), aspect-fit and centred.
- *
- * @param {HTMLCanvasElement} sheet
- * @param {HTMLCanvasElement} canvas rendered page
- * @param {number} index cell in 0..8
- */
-function drawCell(sheet, canvas, index) {
-  const cellW = SHEET_WIDTH / 3;
-  const cellH = SHEET_HEIGHT / 3;
-  const col = index % 3;
-  const row = Math.floor(index / 3);
-  const fit = Math.min(cellW / canvas.width, cellH / canvas.height);
-  const width = canvas.width * fit;
-  const height = canvas.height * fit;
-  sheet.getContext("2d").drawImage(
-    canvas,
-    col * cellW + (cellW - width) / 2,
-    row * cellH + (cellH - height) / 2,
-    width,
-    height,
-  );
-}
-
-/**
- * Build the booklet PDF.
- *
- * Pages are rendered one at a time and drawn straight into the sheet canvas,
- * so only one rendered page is ever alive — 18 pages of full-resolution
- * canvases would be the biggest memory peak in the app.
+ * Build a two-sided 9-up A4 PDF.
  *
  * @param {File} file
  * @param {ScanPanel} panel
@@ -101,66 +51,103 @@ function drawCell(sheet, canvas, index) {
 export async function runBookletImpose(file, panel) {
   if (file.size > LIMITS.maxLocalPdfBytes) {
     throw new LocalPdfLimitError(
-      `This PDF is larger than the ${Math.round(LIMITS.maxLocalPdfBytes / (1024 * 1024))} MB local-processing limit.`);
+      `This PDF is larger than the ${Math.round(LIMITS.maxLocalPdfBytes / (1024 * 1024))} MB local-processing limit.`,
+    );
   }
 
-  panel.title("Building booklet\u2026");
-  panel.beginStep("Loading PDF in browser\u2026");
+  panel.title("Building booklet…");
+  panel.beginStep("Loading PDF in browser…");
   const source = await openPdfDocument(file);
-  panel.finishStep(`Found ${source.numPages} page(s)`);
 
-  if (source.numPages > LIMITS.maxLocalPdfPages) {
-    throw new LocalPdfLimitError(
-      `This PDF has ${source.numPages} pages. Local processing supports up to ${LIMITS.maxLocalPdfPages} pages.`);
-  }
+  try {
+    panel.finishStep(`Found ${source.numPages} page(s)`);
 
-  const total = source.numPages;
-  panel.showTotal(total);
-  panel.title(`Laying out ${total} page(s) on 9-up sheets\u2026`);
+    if (source.numPages > LIMITS.maxLocalPdfPages) {
+      throw new LocalPdfLimitError(
+        `This PDF has ${source.numPages} pages. Local processing supports up to ${LIMITS.maxLocalPdfPages} pages.`,
+      );
+    }
+    if (source.numPages < 1) {
+      throw new LocalPdfLimitError("The selected PDF does not contain any pages.");
+    }
 
-  const output = await createOutputDocument();
-  const pageImages = [];
-  let rendered = 0;
+    const total = source.numPages;
+    const groups = buildBookletPlan(total);
+    panel.showTotal(total);
+    panel.title(`Laying out ${total} page(s) on 9-up A4 sheets…`);
 
-  for (let start = 1; start <= total; start += IMPOSITION_GROUP) {
-    const groupLabel = Math.min(start + IMPOSITION_GROUP - 1, total);
-    const sides = [["front", IMPOSITION_FRONT], ["back", IMPOSITION_BACK]];
+    const output = await createOutputDocument();
+    const pageImages = [];
+    let rendered = 0;
 
-    for (const [side, cells] of sides) {
-      panel.beginStep(
-        `Sheet ${side} for pages ${start}\u2013${groupLabel} of ${total}\u2026`);
+    for (const group of groups) {
+      const sides = [
+        { name: "front", pages: group.front },
+        { name: "back", pages: group.back },
+      ];
 
-      const sheet = createSheetCanvas();
-      for (let cell = 0; cell < cells.length; cell += 1) {
-        const pageNumber = start + cells[cell] - 1;
-        if (pageNumber > total) continue;
-        const pdfPage = await source.getPage(pageNumber);
-        const canvas = await renderPageToCanvas(pdfPage, BOOKLET_PROFILE);
-        drawCell(sheet, canvas, cell);
-        canvas.width = 0;
-        canvas.height = 0;
-        rendered += 1;
-        panel.page(pageNumber);
-        panel.progress(rendered, total);
-        panel.done(`Page ${pageNumber} of ${total} placed`);
+      for (const side of sides) {
+        panel.beginStep(
+          `Sheet ${side.name} for pages ${group.start}–${group.end} of ${total}…`,
+        );
+
+        // This creates the A4 PDF page first. Each source page is embedded
+        // directly in its own cell at render resolution before its canvas is
+        // released; no full-sheet raster is ever used for the PDF output.
+        const sheet = beginImpositionSheet(output);
+        try {
+          for (let cell = 0; cell < side.pages.length; cell += 1) {
+            const pageNumber = side.pages[cell];
+            if (pageNumber === null) continue;
+
+            const pdfPage = await source.getPage(pageNumber);
+            let canvas = null;
+            try {
+              canvas = await renderPageToCanvas(pdfPage, BOOKLET_PROFILE);
+              await sheet.addCell(canvas, cell);
+            } finally {
+              if (canvas) {
+                canvas.width = 0;
+                canvas.height = 0;
+              }
+              try {
+                pdfPage.cleanup?.();
+              } catch (error) {
+                logger.debug("booklet PDF page cleanup failed", error);
+              }
+            }
+
+            rendered += 1;
+            panel.page(pageNumber);
+            panel.progress(rendered, total);
+            panel.done(`Page ${pageNumber} placed on ${side.name} sheet`);
+          }
+
+          pageImages.push(sheet.finish());
+        } finally {
+          // The composite canvas exists only to make a small result preview.
+          sheet.dispose();
+        }
       }
+    }
 
-      const preview = await appendPage(output, sheet, {
-        pageMode: "a4",
-        drawBorder: false,
-        jpegQuality: BOOKLET_PROFILE.jpegQuality,
-      });
-      pageImages.push(preview);
-      sheet.width = 0;
-      sheet.height = 0;
+    panel.beginStep("Building PDF…");
+    panel.title("Assembling PDF…");
+    const bytes = await saveOutputDocument(output);
+    panel.finishStep("Done! 9-up booklet ready");
+    panel.title("Booklet complete");
+    logger.info("booklet finished", {
+      pages: total,
+      sheets: pageImages.length,
+      sourceDpi: BOOKLET_PROFILE.renderDpi,
+      outputImages: "individual lossless PNGs",
+    });
+    return { bytes, pageImages };
+  } finally {
+    try {
+      if (typeof source.destroy === "function") await source.destroy();
+    } catch (error) {
+      logger.debug("booklet PDF document cleanup failed", error);
     }
   }
-
-  panel.beginStep("Building PDF\u2026");
-  panel.title("Assembling PDF\u2026");
-  const bytes = await saveOutputDocument(output);
-  panel.finishStep("Done! 9-up booklet ready");
-  panel.title("Booklet complete");
-  logger.info("booklet finished", { pages: total, sheets: pageImages.length });
-  return { bytes, pageImages };
 }

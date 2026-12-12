@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — 9-up booklet duplex layout and output quality
+
+- Restore the original `/scan-pdf` front/back cell coordinates and exact page
+  order on the dedicated `/booklet` page.
+- Render booklet pages with the 200-DPI full PDF profile instead of 150 DPI.
+- Embed each source page separately as a lossless PNG in its A4 cell. The
+  composite A4 canvas is now preview-only, so it cannot downsample the PDF.
+- Keep one full-size source canvas alive at a time and release each after
+  embedding to avoid the previous 18-page buffer memory peak.
+- Document the required long-edge duplex print setting and test partial groups.
+
 ### Fixed — Auto Crop first-page clipping and source-quality preservation
 
 - For PDF pages, retain meaningful disconnected content across the entire

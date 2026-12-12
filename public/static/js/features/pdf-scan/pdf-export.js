@@ -16,6 +16,7 @@ import {
 } from "../../core/constants.js";
 import { ensurePdfEngine } from "./pdf-engine.js";
 import { canvasThumbnail, canvasToDataUrl, canvasToJpegBytes, canvasToPngBytes, drawPageBorder } from "./pdf-renderer.js";
+import { getImpositionCellRect } from "./booklet-layout.js";
 
 /**
  * Create an empty output document.
@@ -87,6 +88,103 @@ export async function appendPage(output, canvas, options) {
     dataUrl,
     width: canvas.width,
     height: canvas.height,
+  };
+}
+
+/**
+ * Start one A4 imposition sheet using the original 9-up PDF placement.
+ *
+ * Every source page is embedded as its own lossless PNG XObject at its full
+ * render resolution. The small composite canvas is ONLY a results preview;
+ * it is never used as the PDF page image (which would downsample all cells).
+ *
+ * Pages can be added one at a time, so booklet processing keeps only one
+ * full-size source canvas alive.
+ *
+ * @param {object} output destination pdf-lib document
+ * @param {{previewWidth?:number,previewHeight?:number,previewJpegQuality?:number}} [options]
+ * @returns {{addCell:(canvas:HTMLCanvasElement,index:number)=>Promise<void>,
+ *            finish:()=>{dataUrl:string,width:number,height:number},dispose:()=>void}}
+ */
+export function beginImpositionSheet(output, options = {}) {
+  const [pageWidth, pageHeight] = A4_PAGE.portrait;
+  const pdfPage = output.addPage(A4_PAGE.portrait);
+  const previewCanvas = document.createElement("canvas");
+  previewCanvas.width = options.previewWidth ?? 1240;
+  previewCanvas.height = options.previewHeight ?? 1754;
+
+  const previewContext = previewCanvas.getContext("2d");
+  if (!previewContext) {
+    previewCanvas.width = 0;
+    previewCanvas.height = 0;
+    throw new Error("Could not create the booklet preview canvas.");
+  }
+  previewContext.fillStyle = "#ffffff";
+  previewContext.fillRect(0, 0, previewCanvas.width, previewCanvas.height);
+
+  let finished = false;
+  let disposed = false;
+
+  return {
+    async addCell(canvas, cellIndex) {
+      if (finished || disposed) {
+        throw new Error("Cannot add a page to a finished booklet sheet.");
+      }
+      if (!canvas?.width || !canvas?.height) {
+        throw new Error("Cannot place an empty rendered page on a booklet sheet.");
+      }
+
+      const rect = getImpositionCellRect(canvas.width, canvas.height, cellIndex);
+      const pngBytes = await canvasToPngBytes(canvas);
+      const embedded = await output.embedPng(pngBytes);
+
+      // Same cell coordinates and bottom-left PDF origin as the former
+      // appendImpositionSheet implementation on /scan-pdf.
+      pdfPage.drawImage(embedded, {
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+      });
+
+      // Compose only the small UI thumbnail. It is not the downloaded PDF.
+      const scaleX = previewCanvas.width / pageWidth;
+      const scaleY = previewCanvas.height / pageHeight;
+      previewContext.drawImage(
+        canvas,
+        rect.x * scaleX,
+        previewCanvas.height - (rect.y + rect.height) * scaleY,
+        rect.width * scaleX,
+        rect.height * scaleY,
+      );
+    },
+
+    finish() {
+      if (finished || disposed) {
+        throw new Error("Booklet sheet preview has already been finalised.");
+      }
+      finished = true;
+      const thumb = canvasThumbnail(previewCanvas, THUMBNAIL_MAX_SIDE);
+      const dataUrl = canvasToDataUrl(
+        thumb,
+        options.previewJpegQuality ?? 0.82,
+      );
+      thumb.width = 0;
+      thumb.height = 0;
+
+      return {
+        dataUrl,
+        width: previewCanvas.width,
+        height: previewCanvas.height,
+      };
+    },
+
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      previewCanvas.width = 0;
+      previewCanvas.height = 0;
+    },
   };
 }
 

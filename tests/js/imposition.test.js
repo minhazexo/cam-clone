@@ -15,6 +15,10 @@ import {
   IMPOSITION_FRONT,
   impositionBackIndex,
 } from "../../public/static/js/core/constants.js";
+import {
+  buildBookletPlan,
+  getImpositionCellRect,
+} from "../../public/static/js/features/pdf-scan/booklet-layout.js";
 
 describe("imposition", () => {
   test("front and back each hold 9 cells", () => {
@@ -22,6 +26,48 @@ describe("imposition", () => {
     expect(IMPOSITION_BACK.length).toBe(9);
   });
 
+  test("preserves the exact original front and back cell order", () => {
+    expect(IMPOSITION_FRONT).toEqual([1, 3, 5, 7, 9, 11, 13, 15, 17]);
+    expect(IMPOSITION_BACK).toEqual([6, 4, 2, 12, 10, 8, 18, 16, 14]);
+  });
+
+  test("builds one front and one back sheet for every 18-page group", () => {
+    const groups = buildBookletPlan(36);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]).toEqual({
+      start: 1,
+      end: 18,
+      front: [1, 3, 5, 7, 9, 11, 13, 15, 17],
+      back: [6, 4, 2, 12, 10, 8, 18, 16, 14],
+    });
+    expect(groups[1].start).toBe(19);
+    expect(groups[1].front).toEqual([19, 21, 23, 25, 27, 29, 31, 33, 35]);
+    expect(groups[1].back).toEqual([24, 22, 20, 30, 28, 26, 36, 34, 32]);
+  });
+
+  test("leaves missing cells blank in the final partial 18-page group", () => {
+    const groups = buildBookletPlan(20);
+    expect(groups).toHaveLength(2);
+    expect(groups[1].front).toEqual([19, null, null, null, null, null, null, null, null]);
+    expect(groups[1].back).toEqual([null, null, 20, null, null, null, null, null, null]);
+    expect(buildBookletPlan(0)).toEqual([]);
+  });
+
+  test("fits all 9 pages into the expected top-to-bottom A4 cell geometry", () => {
+    const topLeft = getImpositionCellRect(600, 900, 0);
+    const topMiddle = getImpositionCellRect(600, 900, 1);
+    const bottomRight = getImpositionCellRect(600, 900, 8);
+
+    expect(topLeft.row).toBe(0);
+    expect(topLeft.col).toBe(0);
+    expect(topMiddle.row).toBe(0);
+    expect(topMiddle.col).toBe(1);
+    expect(bottomRight.row).toBe(2);
+    expect(bottomRight.col).toBe(2);
+    expect(topMiddle.x).toBeGreaterThan(topLeft.x);
+    expect(bottomRight.y).toBeLessThan(topLeft.y);
+    expect(topLeft.width / topLeft.height).toBeCloseTo(600 / 900, 8);
+  });
   test("each odd page's reverse is the next even page (flip-horizontal pairing)", () => {
     for (let i = 0; i < 9; i += 1) {
       expect(IMPOSITION_FRONT[i] + 1).toBe(IMPOSITION_BACK[impositionBackIndex(i)]);
