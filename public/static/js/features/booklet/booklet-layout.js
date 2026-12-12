@@ -6,12 +6,16 @@
  *   BACK:  6,4,2 / 12,10,8 / 18,16,14
  */
 
-import {
-  A4_PAGE,
-  IMPOSITION_BACK,
-  IMPOSITION_FRONT,
-  IMPOSITION_GROUP,
-} from "../../core/constants.js";
+import { A4_PAGE } from "../../core/constants.js";
+
+export const IMPOSITION_FRONT = [1, 3, 5, 7, 9, 11, 13, 15, 17];
+export const IMPOSITION_BACK = [6, 4, 2, 12, 10, 8, 18, 16, 14];
+export const IMPOSITION_GROUP = 18;
+
+/** Back-side cell behind a front-side cell after a horizontal sheet flip. */
+export function impositionBackIndex(cellIndex) {
+  return Math.floor(cellIndex / 3) * 3 + (2 - (cellIndex % 3));
+}
 
 /**
  * Plan every front/back sheet. Page numbers are absolute and 1-based;
