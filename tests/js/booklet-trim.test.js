@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { detectPdfPageContentCrop } from "../../public/static/js/features/pdf-scan/booklet-trim.js";
+import { detectPdfPageContentCrop } from "../../public/static/js/features/booklet/booklet-trim.js";
 
 describe("lossless booklet content-margin trim", () => {
   test("maps detected blank margins back to source PDF points with safety padding", () => {
