@@ -96,6 +96,8 @@ class HealthAndPagesTest(RScanAppTestCase):
                        "processingSection", "stepLog", "resultsSection",
                        "resultsGrid", "pageLimitBackdrop", "js/app.js"):
             self.assertIn(marker, html)
+        self.assertIn('accept=".jpg,.jpeg,.png,.bmp,.tif,.tiff,.webp"', html)
+        self.assertNotIn('accept=".jpg,.jpeg,.png,.bmp,.tif,.tiff,.webp,.pdf"', html)
 
     def test_on_device_page_renders_the_engine_shell(self):
         response = self.client.get("/scan-pdf")
@@ -123,13 +125,11 @@ class HealthAndPagesTest(RScanAppTestCase):
         # The layout tool must not carry the scan page's ink/enhancement option.
         self.assertNotIn("impositionToggle", html)
 
-    def test_scan_pdf_page_exposes_source_preserving_booklet_mode(self):
+    def test_scan_pdf_page_does_not_include_booklet_controls(self):
         html = self.client.get("/scan-pdf").get_data(as_text=True)
-        self.assertEqual(self.client.get("/scan-pdf").status_code, 200)
-        self.assertIn('id="impositionToggle"', html)
-        self.assertIn("9-up A4 booklet mode", html)
-        self.assertIn("Clips blank outer margins", html)
-        self.assertIn("Original PDF image data is embedded unchanged", html)
+        self.assertIn("Scan PDF Locally", html)
+        self.assertNotIn("impositionToggle", html)
+        self.assertNotIn("9-up A4 booklet mode", html)
 
     def test_unknown_api_route_answers_json(self):
         response = self.client.get("/api/does-not-exist")
