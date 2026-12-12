@@ -159,35 +159,6 @@ export const AUTO_CROP = {
 export const PAGE_BORDER_STROKE_RATIO = 0.003;
 
 /**
- * 9-up A4 booklet imposition for the on-device PDF export.
- *
- * One A4 portrait sheet holds 9 enhanced pages in a 3x3 grid (row-major cells
- * 0..8). Each group of 18 source pages becomes a FRONT sheet and a BACK sheet,
- * so that when the sheet is flipped horizontally an odd page's reverse is the
- * next even page (1<->2, 3<->4, ... 17<->18).
- *
- * Values are 1-based page numbers within an 18-page group.
- */
-export const IMPOSITION_FRONT = [1, 3, 5, 7, 9, 11, 13, 15, 17];
-export const IMPOSITION_BACK = [6, 4, 2, 12, 10, 8, 18, 16, 14];
-export const IMPOSITION_GROUP = 18;
-
-/**
- * The BACK cell that sits physically behind FRONT cell `cellIndex` when the
- * sheet is flipped horizontally (left edge becomes right edge).
- *
- * A horizontal flip maps column `col` to `2 - col` within its row, so the cell
- * behind FRONT cell (row, col) is (row, 2 - col) — i.e. an odd page's reverse
- * is the next even page.
- *
- * @param {number} cellIndex 0..8 row-major FRONT cell index
- * @returns {number} row-major BACK cell index behind it
- */
-export function impositionBackIndex(cellIndex) {
-  return Math.floor(cellIndex / 3) * 3 + (2 - (cellIndex % 3));
-}
-
-/**
  * On-device scan worker pool.
  *
  * The scan stage is ~90% of the per-page cost of a local PDF scan (measured
