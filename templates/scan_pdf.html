@@ -1,27 +1,21 @@
 {% extends "layouts/base.html" %}
 
 {% block title %}RScan — Scan PDF Locally (Full Quality){% endblock %}
-{% block description %}RScan local full-quality PDF scanner. The scan engine downloads once, then everything runs on your device — no size limits.{% endblock %}
+{% block description %}RScan local full-quality PDF scanner. The scan engine downloads once, then PDF rendering, enhancement and export run on your device. Local limit: 250 MB and 250 pages.{% endblock %}
 
 {% block content %}
     <section class="upload-section" id="uploadSection">
         <div class="hero">
-            <span class="eyebrow">100% in your browser · no server · no size limit</span>
-            <h1 class="hero-title">Scan any size PDF, <span class="grad-text">fully on-device</span></h1>
-            <p class="hero-sub">Rendered, corrected and assembled locally with the same OpenCV pipeline as the server — bit-for-bit parity.</p>
+            <span class="eyebrow">100% in your browser · no upload · up to 250 MB / 250 pages</span>
+            <h1 class="hero-title">Scan your PDF, <span class="grad-text">fully on-device</span></h1>
+            <p class="hero-sub">Rendered, corrected and assembled locally with the OpenCV scan pipeline. Your PDF never leaves this device.</p>
 
-            {#
-              On-device page contract (static/js/scanpdf.js):
-                engineStatus  engine warm-up text, updated from the worker probe
-                btnPdf        disabled until the engine is ready; opens the picker
-                uploadZone / fileInput   same interactions as the home page
-            #}
             <div class="upload-zone" id="uploadZone">
                 <div class="upload-icon" aria-hidden="true">
                     <svg viewBox="0 0 64 64" fill="none"><rect x="8" y="12" width="48" height="40" rx="4" stroke="currentColor" stroke-width="2.5"/><path d="M8 40l14-14 10 10 8-8 16 16" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><circle cx="22" cy="26" r="4" stroke="currentColor" stroke-width="2"/></svg>
                 </div>
-                <p class="upload-subtitle">Drop a PDF here, or click to browse</p>
-                <p class="upload-formats">Supports: PDF (any size, any pages · local cap 250&nbsp;MB / 250 pages)</p>
+                <p class="upload-subtitle">Drop one PDF here, or click to browse</p>
+                <p class="upload-formats">Supports PDF · local cap 250&nbsp;MB / 250 pages</p>
                 <p class="local-note" id="engineStatus" role="status"><span aria-hidden="true">&#9679;</span> Loading scan engine…</p>
                 <input type="file" id="fileInput" accept=".pdf" hidden>
                 <div class="upload-buttons">
@@ -30,20 +24,13 @@
                         <span id="btnPdfLabel">Scan PDF Locally</span>
                     </button>
                 </div>
-                <div class="upload-options">
-                    <label for="impositionToggle">
-                        <input type="checkbox" id="impositionToggle">
-                        9-up A4 booklet mode (9 pages per side, front &amp; back)
-                    </label>
-                    <p class="upload-formats">Clips blank outer margins to make each mini-page larger. Original PDF image data is embedded unchanged—no JPEG re-encoding, sharpening, or resampling.</p>
-                </div>
             </div>
 
             <ul class="trust-row" aria-label="Highlights">
-                <li><strong>No upload</strong><span>file never leaves device</span></li>
-                <li><strong>Any size</strong><span>engine caches once (~10&nbsp;MB)</span></li>
-                <li><strong>200 DPI</strong><span>standard scan mode</span></li>
-                <li><strong>A4 out</strong><span>uniform framed pages</span></li>
+                <li><strong>No upload</strong><span>file stays on device</span></li>
+                <li><strong>Local engine</strong><span>downloads once</span></li>
+                <li><strong>200 DPI</strong><span>full-quality profile</span></li>
+                <li><strong>A4 output</strong><span>uniform framed pages</span></li>
             </ul>
         </div>
     </section>
@@ -53,11 +40,5 @@
 {% endblock %}
 
 {% block scripts %}
-    <!--
-      On-device flow: pdf.js render -> /static/js/workers/scan-worker-v2.js
-      (OpenCV.js + geometry, loaded as a warm worker by
-      /static/js/workers/engine-loader.js; falls back to scan-worker.js) ->
-      pdf-lib assembly. See docs/SCAN_PIPELINE.md and docs/FRONTEND_ARCHITECTURE.md.
-    -->
     <script src="/static/js/scanpdf.js" type="module"></script>
 {% endblock %}
