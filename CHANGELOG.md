@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Refactored — isolate the four scanner tools
+
+- Scan Images now accepts image formats only; dropped PDFs are not routed into
+  the PDF scan pipeline.
+- Scan PDF no longer contains a Booklet 9-up toggle or imports the booklet
+  implementation. Booklet now owns its route, entrypoint, layout, trim logic
+  and exporter under `features/booklet/`.
+- Move reusable browser PDF engine, renderer, worker client and generic PDF
+  assembly helpers into `features/pdf-shared/`.
+- Keep Auto Crop's source-PDF exporter with its feature, under
+  `features/auto-crop/`, and keep booklet sheet export with Booklet.
+- Add route-isolation and module-import regression checks.
+
+
 ### Fixed — improve 9-up readability without resampling source pages
 
 - Detect blank page margins from a temporary pdf.js preview and clip only that
