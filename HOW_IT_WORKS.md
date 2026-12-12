@@ -36,15 +36,14 @@ There are **no API keys, no secrets, and no external services** anywhere.
 ## 2. High-level architecture
 
 ```
-┌──────────────────────────── Browser ────────────────────────────┐
-│  /                      /scan-pdf                               │
-│  ├─ public/static/js/app.js     ├─ public/static/js/scanpdf.js                │
-│  ├─ features/image-scan  ├─ features/pdf-scan/*                 │
-│  └─ ui/*, core/*, api/*  └─ workers/engine-loader.js            │
-│                                  │                              │
-│                          workers/scan-worker-v2.js (OpenCV.js)   │
-└───────────────┬──────────────────────────────────┬──────────────┘
-                │ fetch / SSE                      │ (no network)
+┌────────────────────────────── Browser ─────────────────────────────┐
+│ /             /scan-pdf        /auto-crop        /booklet           │
+│ app.js         scanpdf.js       autocrop.js       booklet.js         │
+│ image-scan     pdf-scan         auto-crop         booklet            │
+│ server API     pdf-shared PDF primitives + OpenCV.js workers          │
+└──────────────┬───────────────────────────────┬───────────────────────┘
+               │ /api/scan                    │ local PDF processing
+               │                              │ no upload
 ┌───────────────▼──────────────────────────────────┴──────────────┐
 │ Flask (rscan.web)                                                │
 │  routes: health · pages · scan · pdf · images                    │
@@ -110,8 +109,11 @@ Legacy compatibility shims live under `RScan/Python/scan/` (see §14).
 | `core/` (logger, errors, dom, session) | cross-cutting helpers — must not import features |
 | `api/` | one HTTP/SSE client module per API surface — must not touch the DOM |
 | `ui/` | panels, modal, results grid, upload zone controllers |
-| `features/image-scan/` | the `/` image flow |
-| `features/pdf-scan/` | the on-device PDF flow (engine, renderer, processing, export, progress) |
+| `features/image-scan/` | Scan Images upload + server scan flow |
+| `features/pdf-scan/` | Scan PDF orchestration only |
+| `features/auto-crop/` | Auto Crop pipeline + source-PDF exporter |
+| `features/booklet/` | Booklet page ordering, trim and sheet exporter |
+| `features/pdf-shared/` | generic PDF engine, renderer, worker client and export helpers |
 | `workers/` | OpenCV.js workers + geometry port + engine loader (classic workers, path contract) |
 
 Page entrypoints: `app.js` (Scan Images), `scanpdf.js` (Scan PDF),
@@ -158,7 +160,9 @@ On Vercel the platform caps the body at ~4.5 MB and `/tmp` is ephemeral.
 
 ## 6. Legacy backend flow — Server PDF scan (job + SSE, API only)
 
-The server PDF flow is asynchronous so a large scan does not hold one HTTP
+The server-side PDF endpoints remain available for API compatibility. No
+current browser tool calls them; Scan PDF, Auto Crop and Booklet run locally.
+The legacy server flow is asynchronous so a large scan does not hold one HTTP
 request open. It has two entry points:
 
 * `POST /api/scan-pdf-start` → background job + progress over SSE (primary).
@@ -215,10 +219,10 @@ Nothing is uploaded; no server size/time limits apply. The whole pipeline runs i
 the browser:
 
 ```
-pdf-engine.js   (pdf.js + pdf-lib ready)
-  → pdf-renderer.js   (chunk of pages → canvas at profile DPI)
-  → pdf-processing.js (canvas → worker pool → enhanced canvas; 1 worker/page)
-  → pdf-export.js     (embed JPEG → A4 page, optional frame, in page order)
+pdf-shared/pdf-engine.js     (pdf.js + pdf-lib ready)
+  → pdf-shared/pdf-renderer.js   (chunk of pages → canvas at profile DPI)
+  → pdf-shared/pdf-processing.js (canvas → worker pool → enhanced canvas)
+  → pdf-shared/pdf-export.js     (generic scanned-page A4 assembly)
   → pdf-lib save()    → blob URL → download
 ```
 
@@ -239,9 +243,20 @@ Key properties:
 | Profile | Used by | DPI | Output | JPEG | Worker |
 |---|---|---|---|---|---|
 | `full` | `/scan-pdf` page | 200 (server parity) | uniform A4 + black frame | 0.80 | warm full engine (engine-loader) |
-| `fallback` | home page last-resort | 2× cap | page-sized, no frame | 0.94 | light `scan-worker.js` |
+| `fallback` | legacy direct-call compatibility only | 2× cap | page-sized, no frame | 0.94 | light `scan-worker.js` |
 
-Both run the same pipeline code; only these values differ.
+Both profiles remain defined for compatibility, but current page routes use
+only `full`.
+
+### Separate local PDF tools
+
+- **Auto Crop** (`/auto-crop`): `features/auto-crop/auto-crop-scan.js`
+  uses the shared PDF engine/worker client and its own
+  `auto-crop-export.js`. PDF pages retain original PDF objects; image inputs
+  export as PNG.
+- **Booklet 9-up** (`/booklet`): `features/booklet/` owns the duplex plan,
+  blank-margin detector and sheet exporter. It embeds original source pages
+  without routing through Scan PDF or its enhancement worker.
 
 ---
 
@@ -441,12 +456,14 @@ created ──► running ──► done | error ──► (TTL) deleted
 
 ---
 
-## 13. API surface (9 endpoints)
+## 13. Browser page and API surface
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/` | GET | HTML: image scan + server PDF scan |
-| `/scan-pdf` | GET | HTML: on-device PDF scan |
+| `/` | GET | HTML: image-only Scan Images tool |
+| `/scan-pdf` | GET | HTML: on-device Scan PDF tool |
+| `/auto-crop` | GET | HTML: on-device Auto Crop tool |
+| `/booklet` | GET | HTML: independent Booklet 9-up tool |
 | `/api/health` | GET | liveness probe → `{"status":"ok","service":"rscan"}` |
 | `/api/scan` | POST | scan uploaded images |
 | `/api/scan-pdf` | POST | scan a PDF synchronously → `{"pdf":"scanned_…"}` |
