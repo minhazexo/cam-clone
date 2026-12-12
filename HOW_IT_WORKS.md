@@ -1,9 +1,9 @@
 # How RScan Works — Full Technical Walkthrough
 
-This document explains **how every part of RScan works**, end to end: the three
-user flows, the layered backend, the browser application, the image pipeline
-(twice — Python and JavaScript), the worker protocol, configuration, storage,
-jobs/SSE, the test gates, and the Windows case-collision fix.
+This document explains **how every part of RScan works**, end to end: the four
+independent browser tools, the legacy server PDF API, the layered backend, the
+image pipeline (twice — Python and JavaScript), the worker protocol,
+configuration, storage, jobs/SSE, the test gates, and the Windows case-collision fix.
 
 For the *editing rules* see `AGENTS.md`. For the *architecture rationale* see
 `docs/ARCHITECTURE.md` and `docs/decisions/`. This file is the "what happens
@@ -14,13 +14,15 @@ when you click a button" companion.
 ## 1. What RScan is
 
 RScan is a CamScanner-style web document scanner. It turns phone photos and PDFs
-into clean, flat, high-contrast A4 scans. There are **three user-facing flows**:
+into clean, flat, high-contrast A4 scans. The browser exposes **four separate
+tools**; legacy server-side PDF endpoints remain available for API compatibility.
 
-| Flow | Page | Where the work runs | Output |
+| Tool | Page | Where the work runs | Output |
 |---|---|---|---|
-| **Image scan** | `/` | Server (OpenCV pipeline) | Scanned JPEGs |
-| **Server PDF scan** | `/` (drop a PDF) | Server (background job + SSE) | Scanned PDF |
-| **On-device PDF scan** | `/scan-pdf` | Entirely in the browser (WASM) | Scanned PDF |
+| **Scan Images** | `/` | Server (OpenCV pipeline) | Scanned JPEGs |
+| **Scan PDF** | `/scan-pdf` | Entirely in the browser (WASM) | Scanned PDF |
+| **Auto Crop** | `/auto-crop` | Entirely in the browser | Cropped A4 PDF |
+| **Booklet 9-up** | `/booklet` | Entirely in the browser | Duplex 9-up A4 sheets |
 
 The defining constraint: **the same scanning algorithm exists twice** — once in
 Python (`rscan/scanner/*`) for the server, once in JavaScript
@@ -112,7 +114,8 @@ Legacy compatibility shims live under `RScan/Python/scan/` (see §14).
 | `features/pdf-scan/` | the on-device PDF flow (engine, renderer, processing, export, progress) |
 | `workers/` | OpenCV.js workers + geometry port + engine loader (classic workers, path contract) |
 
-Page entrypoints: `public/static/js/app.js` (home) and `public/static/js/scanpdf.js` (on-device).
+Page entrypoints: `app.js` (Scan Images), `scanpdf.js` (Scan PDF),
+`autocrop.js` (Auto Crop) and `booklet.js` (Booklet 9-up).
 
 ---
 
@@ -153,7 +156,7 @@ On Vercel the platform caps the body at ~4.5 MB and `/tmp` is ephemeral.
 
 ---
 
-## 6. Flow B — Server PDF scan (job + SSE)
+## 6. Legacy backend flow — Server PDF scan (job + SSE, API only)
 
 The server PDF flow is asynchronous so a large scan does not hold one HTTP
 request open. It has two entry points:
@@ -206,7 +209,7 @@ optional page border, up to **8** scan worker threads per job.
 
 ---
 
-## 7. Flow C — On-device PDF scan (`/scan-pdf`)
+## 7. Tool B — Scan PDF (`/scan-pdf`)
 
 Nothing is uploaded; no server size/time limits apply. The whole pipeline runs in
 the browser:
