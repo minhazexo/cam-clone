@@ -61,8 +61,11 @@ committed fixtures; never regenerate fixtures to silence a failure.
 | change trims/framing | `rscan/scanner/postprocessing.py` (+ `scan-geometry.js`) |
 | change pipeline order | `rscan/scanner/pipeline.py` (+ `processPage`) |
 | add an API endpoint | new module in `rscan/web/routes/` + blueprint registration |
-| change PDF output layout | `rscan/pdf/assembler.py` (+ `pdf-export.js`) |
-| change progress UI | `static/js/ui/progress.js`, `features/pdf-scan/pdf-progress.js` |
+| change generic PDF assembly | `rscan/pdf/assembler.py` (+ `features/pdf-shared/pdf-export.js`) |
+| change Scan PDF pipeline | `features/pdf-scan/`, `public/static/js/scanpdf.js` |
+| change Auto Crop | `features/auto-crop/`, `public/static/js/autocrop.js` |
+| change Booklet 9-up | `features/booklet/`, `public/static/js/booklet.js` |
+| change progress UI | `public/static/js/ui/progress.js`, legacy `features/pdf-scan/pdf-progress.js` |
 | change the page shell | `templates/layouts/base.html`, `templates/partials/*` |
 | add a test | `tests/unit/`, `tests/integration/`, `tests/js/` |
 
