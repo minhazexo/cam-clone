@@ -1,5 +1,5 @@
 /**
- * On-device PDF scan pipeline (shared by both local paths).
+ * On-device PDF scan pipeline for the dedicated Scan PDF tool.
  *
  * Flow (in order; pages are processed in chunks of N, N = worker pool size)::
  *
@@ -7,23 +7,17 @@
  *     -> one scan worker per page (OpenCV.js, in parallel)
  *     -> encode + append in document order (black frame optional)
  *
- * The two callers use different profiles, so behaviour is preserved on both:
- *
- *   /scan-pdf page      -> `PDF_PROFILES.full`     (200 DPI, warm v2 worker,
- *                           uniform A4 pages + frame, JPEG q0.80)
- *   home page fallback  -> `PDF_PROFILES.fallback` (legacy 2x render, light
- *                           worker, page-sized output, JPEG q0.94)
- *
- * Nothing leaves the browser: no fetch, no upload, no server round-trip.
+ * This route uses the full 200-DPI profile. Nothing leaves the browser:
+ * there is no upload and no server round-trip.
  */
 
 import { LIMITS, PDF_PROFILES, scanPoolPlan } from "../../core/constants.js";
 import { EngineUnavailableError, LocalPdfLimitError } from "../../core/errors.js";
 import { logger } from "../../core/logger.js";
-import { openPdfDocument } from "./pdf-engine.js";
-import { appendPage, createOutputDocument, saveOutputDocument } from "./pdf-export.js";
-import { acquireWorkers, enhanceCanvas, planPageChunks, releaseWorkers } from "./pdf-processing.js";
-import { isSmallScreen, renderPageToCanvas } from "./pdf-renderer.js";
+import { openPdfDocument } from "../pdf-shared/pdf-engine.js";
+import { appendPage, createOutputDocument, saveOutputDocument } from "../pdf-shared/pdf-export.js";
+import { acquireWorkers, enhanceCanvas, planPageChunks, releaseWorkers } from "../pdf-shared/pdf-processing.js";
+import { isSmallScreen, renderPageToCanvas } from "../pdf-shared/pdf-renderer.js";
 
 /**
  * @typedef {object} ScanPanel
