@@ -86,9 +86,9 @@ describe("frontend asset paths", () => {
     expect(worker).toContain("allowDistantRegions: msg.allowDistantRegions === true");
   });
   test("booklet keeps the legacy duplex order and does not flatten the A4 sheet", () => {
-    const booklet = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-scan.js"), "utf8");
-    const layout = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-layout.js"), "utf8");
-    const exporter = readFileSync(join(STATIC, "js", "features", "pdf-scan", "pdf-export.js"), "utf8");
+    const booklet = readFileSync(join(STATIC, "js", "features", "booklet", "booklet-scan.js"), "utf8");
+    const layout = readFileSync(join(STATIC, "js", "features", "booklet", "booklet-layout.js"), "utf8");
+    const exporter = readFileSync(join(STATIC, "js", "features", "booklet", "booklet-export.js"), "utf8");
 
     expect(booklet).toContain("PDFLib.PDFDocument.load(sourceBytes");
     expect(booklet).toContain("buildBookletPlan(total)");
@@ -119,9 +119,10 @@ describe("frontend asset paths", () => {
     expect(bookletEntry).toContain("features/booklet/booklet-scan.js");
   });
   test("booklet trims only blank margins and preserves original PDF page objects", () => {
-    const booklet = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-scan.js"), "utf8");
-    const trim = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-trim.js"), "utf8");
-    const exporter = readFileSync(join(STATIC, "js", "features", "pdf-scan", "pdf-export.js"), "utf8");
+    const booklet = readFileSync(join(STATIC, "js", "features", "booklet", "booklet-scan.js"), "utf8");
+    const trim = readFileSync(join(STATIC, "js", "features", "booklet", "booklet-trim.js"), "utf8");
+    const exporter = readFileSync(join(STATIC, "js", "features", "booklet", "booklet-export.js"), "utf8");
+    const autoCropExporter = readFileSync(join(STATIC, "js", "features", "auto-crop", "auto-crop-export.js"), "utf8");
 
     expect(booklet).toContain("detectPdfPageContentCrop(");
     expect(booklet).toContain("sheet.addEmbeddedPage(");
@@ -132,7 +133,7 @@ describe("frontend asset paths", () => {
     expect(exporter).toContain("previewBounds.x");
   });
   test("booklet crop result remains available after per-page cleanup", () => {
-    const booklet = readFileSync(join(STATIC, "js", "features", "pdf-scan", "booklet-scan.js"), "utf8");
+    const booklet = readFileSync(join(STATIC, "js", "features", "booklet", "booklet-scan.js"), "utf8");
     const pageLoop = booklet.slice(booklet.indexOf("for (let cell ="), booklet.indexOf("pageImages.push"));
 
     expect(pageLoop).toMatch(/let pageCrop = null;\s*try\s*\{/);
