@@ -12,6 +12,7 @@ import { describe, expect, test } from "bun:test";
 
 import { AUTO_CROP } from "../../public/static/js/core/constants.js";
 import cropDetect from "../../public/static/js/workers/crop-detect.js";
+import { viewportCropToPdfBounds } from "../../public/static/js/features/auto-crop/auto-crop-scan.js";
 
 const { detectContentBox } = cropDetect;
 
@@ -93,12 +94,30 @@ describe("detectContentBox", () => {
     expect(box.y + box.height).toBeLessThan(430);
   });
 
-  test("does not merge a distant neighbouring page into the crop", () => {
+  test("keeps distant columns and separated sections on one PDF page", () => {
+    const width = 400;
+    const height = 500;
+    const pixels = blankPage(width, height);
+    fillRect(pixels, width, 25, 70, 125, 95, 20, 20, 20);     // heading on the left
+    fillRect(pixels, width, 55, 150, 205, 350, 20, 20, 20);   // main body
+    fillRect(pixels, width, 275, 165, 365, 325, 20, 20, 20);  // far-right column
+    fillRect(pixels, width, 260, 405, 350, 430, 20, 20, 20);  // separate footer
+
+    const box = detectContentBox(pixels, width, height, { allowDistantRegions: true });
+
+    expect(box.cropped).toBe(true);
+    expect(box.x).toBeLessThanOrEqual(25);
+    expect(box.x + box.width).toBeGreaterThanOrEqual(365);
+    expect(box.y).toBeLessThanOrEqual(70);
+    expect(box.y + box.height).toBeGreaterThanOrEqual(430);
+  });
+
+  test("rejects distant neighbouring-page content in camera-image mode", () => {
     const width = 400;
     const height = 500;
     const pixels = blankPage(width, height);
     fillRect(pixels, width, 80, 120, 239, 379, 20, 20, 20);  // target page
-    fillRect(pixels, width, 300, 140, 379, 359, 20, 20, 20); // adjacent page
+    fillRect(pixels, width, 300, 140, 379, 359, 20, 20, 20); // neighbouring sheet
 
     const box = detectContentBox(pixels, width, height);
 
@@ -145,8 +164,10 @@ describe("detectContentBox", () => {
       fillRect(pixels, width, 165, y, 230, y + 7, 20, 20, 20);
     }
 
+    const original = pixels.slice();
     const box = detectContentBox(pixels, width, height);
 
+    expect(pixels).toEqual(original);
     expect(box.cropped).toBe(true);
     expect(box.x).toBeGreaterThan(50);
     expect(box.x + box.width).toBeGreaterThanOrEqual(230);
@@ -286,11 +307,44 @@ describe("detectContentBox", () => {
   });
 });
 
+describe("PDF crop coordinate mapping", () => {
+  test("maps rendered crop pixels back to PDF user-space coordinates", () => {
+    const viewport = {
+      convertToPdfPoint(x, y) {
+        return [x / 3, 300 - y / 3];
+      },
+    };
+    const sourcePage = {
+      getCropBox() { return { x: 0, y: 0, width: 200, height: 300 }; },
+    };
+
+    const bounds = viewportCropToPdfBounds(
+      viewport,
+      { x: 30, y: 60, width: 300, height: 600 },
+      sourcePage,
+    );
+
+    expect(bounds).toEqual({ left: 10, bottom: 80, right: 110, top: 280 });
+  });
+
+  test("clamps viewport crop bounds to the source page crop box", () => {
+    const viewport = { convertToPdfPoint(x, y) { return [x, 300 - y]; } };
+    const sourcePage = {
+      getCropBox() { return { x: 10, y: 20, width: 180, height: 260 }; },
+    };
+    const bounds = viewportCropToPdfBounds(
+      viewport,
+      { x: 0, y: 0, width: 250, height: 350 },
+      sourcePage,
+    );
+    expect(bounds).toEqual({ left: 10, bottom: 20, right: 190, top: 280 });
+  });
+});
 describe("auto-crop profile", () => {
   test("outputs A4 pages with a margin and no frame", () => {
     expect(AUTO_CROP.profile.pageMode).toBe("a4-margin");
     expect(AUTO_CROP.profile.drawBorder).toBe(false);
-    expect(AUTO_CROP.profile.renderDpi).toBe(200);
+    expect(AUTO_CROP.profile.renderDpi).toBe(300);
     expect(AUTO_CROP.marginRatio).toBeGreaterThan(0);
     expect(AUTO_CROP.marginRatio).toBeLessThan(0.2);
   });

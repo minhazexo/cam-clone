@@ -14,10 +14,10 @@
  * line or a page beside the sheet glues its ink onto the page's profile and
  * the box grows over the neighbour. The detector therefore groups ink into a
  * coarse cell grid, uses the largest connected ink mass as its anchor, and
- * also retains other components with meaningful ink area. Real page layouts
- * often contain disconnected headings, equations, diagrams, columns and
- * footers; a largest-component-only crop can clip those regions. Tiny
- * isolated components are treated as noise.
+ * also retains other components with meaningful ink area. PDF pages enable
+ * whole-page region retention because each PDF page is already isolated;
+ * camera-image mode keeps a horizontal proximity guard so a neighbouring
+ * sheet is not merged. Tiny isolated components are treated as noise.
  *
  * Rules:
  *  - paper = 75th percentile luma across the page, so ordinary grey scans
@@ -30,8 +30,10 @@
  *    notebook ruling and ignored only for crop geometry; a lone graph axis
  *    is retained, and overlapping vertical separators protect table grids;
  *  - the dominant mass is trimmed at `trimQuantile` to drop small outliers;
- *    credible secondary regions keep their full bounds, and the combined
- *    rectangle is refined to the exact ink edges;
+ *    PDF pages retain meaningful disconnected regions anywhere on the page;
+ *    camera photos keep a horizontal proximity guard against neighbouring sheets;
+ *  - repeated notebook rules are ignored only in the geometry mask; source
+ *    pixels are never modified by the detector;
  *  - the source RGBA pixels are read-only: ruling-line analysis never paints
  *    over handwriting, graph strokes or table borders;
  *  - the box is padded slightly so glyph edges are never clipped, and it is
@@ -60,12 +62,13 @@
     cellInkRatio: 0.08,
     /** Cells bridging small gaps inside one connected text region. */
     cellGapCells: 1,
-    /** Secondary components must carry this share of dominant ink mass. */
-    secondaryMassRatio: 0.005,
     /** Secondary components need at least this many grid cells to count. */
     secondaryMinCells: 2,
-    /** A secondary component must overlap or sit near the dominant x-range. */
+    /** Image scans reject distant regions to avoid merging a neighbouring sheet. */
+    allowDistantRegions: false,
+    /** Max horizontal gap accepted for image-only secondary regions. */
     secondaryHorizontalGapRatio: 0.08,
+
     /** A row this dense across the page may be a notebook ruling line. */
     ruleRowCoverageRatio: 0.58,
     /** Repeated ruled rows needed before suppressing them for crop geometry. */
@@ -502,14 +505,15 @@
       for (c = 0; c < candidates.length; c++) bindingComponents.push(candidates[c].component);
     });
 
-    // Include meaningful disconnected regions without letting one or two
-    // isolated cells (dust, compression specks) pull the crop to the edge.
-    // Requiring horizontal proximity also prevents a neighbouring page
-    // from being merged into this page's content box.
+    // PDF pages are already separated by the PDF container, so meaningful
+    // disconnected regions must survive anywhere on the page. Camera images
+    // default to a horizontal proximity guard to avoid merging a neighbour.
+    // The ignored edge band, repeated-binding filter, cell minimum and ink
+    // mass threshold reject frames and small isolated dust.
     var dominantGX0 = gx0;
     var dominantGX1 = gx1;
     var maxSecondaryHorizontalGap = Math.max(1, Math.round(gw * opts.secondaryHorizontalGapRatio));
-    var minSecondaryMass = Math.max(24, bestMass * opts.secondaryMassRatio);
+    var minSecondaryMass = Math.max(16, bestMass * 0.0015);
     for (i = 0; i < components.length; i++) {
       component = components[i];
       if (component === bestComponent ||
@@ -565,7 +569,7 @@
       var horizontalGap = maxCellX < dominantGX0
         ? dominantGX0 - maxCellX
         : (minCellX > dominantGX1 ? minCellX - dominantGX1 : 0);
-      if (horizontalGap > maxSecondaryHorizontalGap) continue;
+      if (!opts.allowDistantRegions && horizontalGap > maxSecondaryHorizontalGap) continue;
       gx0 = Math.min(gx0, minCellX);
       gx1 = Math.max(gx1, maxCellX);
       gy0 = Math.min(gy0, minCellY);

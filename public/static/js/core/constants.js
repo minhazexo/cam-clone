@@ -140,12 +140,17 @@ export const A4_CONTENT_MARGIN_RATIO = 0.05;
 export const AUTO_CROP = {
   /** Margin around the content on the A4 sheet (matches `a4-margin`). */
   marginRatio: A4_CONTENT_MARGIN_RATIO,
-  /** Render/worker settings: same DPI and caps as the full PDF profile. */
+  /** 300-DPI crop measurement; source PDF pixels are embedded separately without re-encoding. */
   profile: {
     ...PDF_PROFILES.full,
     name: "autoCrop",
     pageMode: "a4-margin",
+    // 300 DPI keeps fallback raster pages at print quality. Original PDF pages
+    // are embedded from their source streams and are not limited by this render.
+    renderDpi: 300,
+    maxPagePixels: 12000000,
     drawBorder: false,
+    // Used for UI thumbnails only; PDF output is vector/source-page embedded or PNG.
     jpegQuality: 0.82,
   },
 };

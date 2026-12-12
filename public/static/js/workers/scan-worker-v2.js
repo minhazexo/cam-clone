@@ -388,7 +388,7 @@ function percentileOf(data, q) {
 // together, so the content box grew over the neighbouring page. A Hough pass
 // finds the straight runs (a pen stroke never forms one) and their pixels are
 // replaced with paper.
-function cropPage(rgba, w, h, clean) {
+function cropPage(rgba, w, h, clean, cropOptions) {
   var bytes = rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba);
   if (bytes.length !== w * h * 4) {
     throw new Error('cropPage: expected ' + (w * h * 4) + ' bytes, got ' + bytes.length);
@@ -398,7 +398,7 @@ function cropPage(rgba, w, h, clean) {
   // The pure-JS detector suppresses only verified repeated notebook-rule rows
   // while calculating the crop box. It does not alter the source RGB pixels,
   // so handwritten strokes, graph axes and table borders stay intact.
-  var box = CROP().detectContentBox(bytes, w, h);
+  var box = CROP().detectContentBox(bytes, w, h, cropOptions);
 
   if (clean) {
     var srcMat = cv.matFromArray(h, w, cv.CV_8UC3, rgb);
@@ -417,6 +417,7 @@ function cropPage(rgba, w, h, clean) {
     data: rgbaOfRgb(cropped, box.width, box.height),
     width: box.width,
     height: box.height,
+    cropBox: { x: box.x, y: box.y, width: box.width, height: box.height },
     sharpness: 0
   };
 }
@@ -508,14 +509,16 @@ if (typeof importScripts === 'function') {
       // `crop` cuts the blank paper around the content (Auto Crop page).
       var res;
       if (msg.mode === 'crop') {
-        res = cropPage(new Uint8Array(msg.pixels), msg.width, msg.height, msg.clean === true);
+        res = cropPage(new Uint8Array(msg.pixels), msg.width, msg.height, msg.clean === true,
+          { allowDistantRegions: msg.allowDistantRegions === true });
       } else if (msg.mode === 'flat') {
         res = processImage(new Uint8Array(msg.pixels), msg.width, msg.height);
       } else {
         res = processPage(new Uint8Array(msg.pixels), msg.width, msg.height);
       }
       self.postMessage(
-        { width: res.width, height: res.height, pixels: res.data.buffer, stats: { sharpness: res.sharpness } },
+        { width: res.width, height: res.height, pixels: res.data.buffer,
+          cropBox: res.cropBox || null, stats: { sharpness: res.sharpness } },
         [res.data.buffer]
       );
     } catch (err) {

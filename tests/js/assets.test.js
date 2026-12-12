@@ -82,6 +82,8 @@ describe("frontend asset paths", () => {
     expect(worker).not.toContain("function blankLongLines");
     expect(detector).toContain("var repeatedRules");
     expect(detector).toContain("var hasTableGrid");
+    expect(detector).toContain("allowDistantRegions: false");
+    expect(worker).toContain("allowDistantRegions: msg.allowDistantRegions === true");
   });
   test("ES module imports resolve to existing files", () => {
     const jsRoot = join(STATIC, "js");

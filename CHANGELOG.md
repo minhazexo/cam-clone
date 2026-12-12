@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Auto Crop first-page clipping and source-quality preservation
+
+- For PDF pages, retain meaningful disconnected content across the entire
+  page, including sparse first-page headings, far-side columns, diagrams and footers.
+  Camera-image mode keeps the neighbouring-sheet guard.
+- Detect repeated notebook ruling only for crop geometry. Source pixels are
+  read-only; isolated graph axes and overlapping table grids are protected.
+- PDF input is cropped by embedding the original page objects as vector/Form
+  XObjects. Embedded images, text and vector content are not JPEG-recompressed.
+- Image input exports PNG at native dimensions; images above the 12 MP working
+  limit are rejected instead of being silently downscaled.
+- Paper whitening is opt-in for image inputs and disabled for PDF sources.
+- If a source PDF page cannot be exported without rasterization, Auto Crop
+  stops rather than silently generating a lower-quality replacement.
+
 ### Fixed — Auto Crop content detection and browser resource handling
 
 - The crop detector now keeps meaningful disconnected regions as well as the

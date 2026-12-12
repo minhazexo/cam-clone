@@ -17,10 +17,10 @@
 import { AUTO_CROP, LIMITS, scanPoolPlan } from "../../core/constants.js";
 import { EngineUnavailableError, LocalPdfLimitError } from "../../core/errors.js";
 import { logger } from "../../core/logger.js";
-import { openPdfDocument } from "../pdf-scan/pdf-engine.js";
-import { appendPage, createOutputDocument, saveOutputDocument } from "../pdf-scan/pdf-export.js";
+import { ensurePdfEngine, openPdfDocument } from "../pdf-scan/pdf-engine.js";
+import { appendOriginalPdfPage, appendPage, createOutputDocument, saveOutputDocument } from "../pdf-scan/pdf-export.js";
 import { acquireWorkers, cropCanvas, releaseWorkers } from "../pdf-scan/pdf-processing.js";
-import { isSmallScreen, renderPageToCanvas } from "../pdf-scan/pdf-renderer.js";
+import { isSmallScreen, renderPageToCanvasWithViewport } from "../pdf-scan/pdf-renderer.js";
 
 /**
  * @typedef {import('../pdf-scan/on-device-pdf-scan.js').ScanPanel} ScanPanel
@@ -53,10 +53,15 @@ async function loadImageCanvas(file) {
     if (!width || !height) throw new Error(`Could not read image: ${file.name} (empty)`);
 
     const cap = AUTO_CROP.profile.maxPagePixels;
-    const scale = cap ? Math.min(1, Math.sqrt(cap / (width * height))) : 1;
+    const pixels = width * height;
+    if (cap && pixels > cap) {
+      throw new LocalPdfLimitError(
+        `${file.name} is ${(pixels / 1_000_000).toFixed(1)} MP. The lossless on-device image limit is ${(cap / 1_000_000).toFixed(0)} MP; the image was not downscaled.`,
+      );
+    }
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
+    canvas.width = width;
+    canvas.height = height;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Could not create a canvas for the selected image.");
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
@@ -65,6 +70,26 @@ async function loadImageCanvas(file) {
     // ImageBitmap owns decoded pixel memory; release it even when drawing fails.
     if (typeof bitmap.close === "function") bitmap.close();
   }
+}
+/** Convert a cropped pdf.js viewport rectangle back to source PDF coordinates. */
+export function viewportCropToPdfBounds(viewport, cropBox, sourcePage) {
+  const corners = [
+    viewport.convertToPdfPoint(cropBox.x, cropBox.y),
+    viewport.convertToPdfPoint(cropBox.x + cropBox.width, cropBox.y),
+    viewport.convertToPdfPoint(cropBox.x, cropBox.y + cropBox.height),
+    viewport.convertToPdfPoint(cropBox.x + cropBox.width, cropBox.y + cropBox.height),
+  ];
+  const pageBox = sourcePage.getCropBox();
+  const xs = corners.map(([x]) => x);
+  const ys = corners.map(([, y]) => y);
+  const left = Math.max(pageBox.x, Math.min(...xs));
+  const right = Math.min(pageBox.x + pageBox.width, Math.max(...xs));
+  const bottom = Math.max(pageBox.y, Math.min(...ys));
+  const top = Math.min(pageBox.y + pageBox.height, Math.max(...ys));
+  if (!(right > left && top > bottom)) {
+    throw new Error("Detected crop rectangle falls outside the source PDF page.");
+  }
+  return { left, bottom, right, top };
 }
 /**
  * Crop + assemble every page.
@@ -77,7 +102,7 @@ async function loadImageCanvas(file) {
  * @param {string} options.label what is being cropped (for the step log)
  * @returns {Promise<{bytes: Uint8Array, pageImages: Array<{dataUrl: string, width: number, height: number}>}>}
  */
-async function assembleAutoCrop({ total, renderAt, panel, clean, label }) {
+async function assembleAutoCrop({ total, renderAt, panel, clean, label, preserveOriginalPdf = false, allowDistantRegions = false }) {
   const profile = AUTO_CROP.profile;
   const plan = scanPoolPlan({
     pageCount: total,
@@ -99,9 +124,16 @@ async function assembleAutoCrop({ total, renderAt, panel, clean, label }) {
 
   /** Render + crop one page and always release its input canvas. */
   async function cropRenderedPage(pageNumber, worker) {
-    const canvas = await renderAt(pageNumber);
+    const rendered = await renderAt(pageNumber);
+    const canvas = rendered?.canvas || rendered;
     try {
-      return await cropCanvas(canvas, worker, { clean });
+      const cropped = await cropCanvas(canvas, worker, { clean, allowDistantRegions });
+      return {
+        canvas: cropped.canvas,
+        cropBox: cropped.cropBox,
+        viewport: rendered?.viewport || null,
+        sourcePage: rendered?.sourcePage || null,
+      };
     } finally {
       canvas.width = 0;
       canvas.height = 0;
@@ -157,20 +189,45 @@ async function assembleAutoCrop({ total, renderAt, panel, clean, label }) {
       }
 
       for (let at = 0; at < scanned.length; at += 1) {
-        const canvas = scanned[at];
+        const result = scanned[at];
+        const canvas = result.canvas;
         try {
-          const preview = await appendPage(output, canvas, {
-            pageMode: profile.pageMode,
-            drawBorder: profile.drawBorder,
-            jpegQuality: profile.jpegQuality,
-            marginRatio: AUTO_CROP.marginRatio,
-          });
+          let preview;
+          if (result.sourcePage && result.viewport && result.cropBox) {
+            const bounds = viewportCropToPdfBounds(result.viewport, result.cropBox, result.sourcePage);
+            try {
+              preview = await appendOriginalPdfPage(
+                output, result.sourcePage, bounds, canvas, {
+                  marginRatio: AUTO_CROP.marginRatio,
+                  jpegQuality: profile.jpegQuality,
+                },
+              );
+            } catch (error) {
+              throw new Error(
+                `Page ${batch[at]} could not be exported without changing its original PDF quality: ${error?.message || String(error)}. No lower-quality raster export was generated.`,
+                { cause: error },
+              );
+            }
+          } else {
+            if (preserveOriginalPdf) {
+              throw new Error(
+                `Page ${batch[at]} has no valid source-PDF crop metadata. Refusing to rasterize it because that could reduce original quality.`,
+              );
+            }
+            // Image inputs are embedded as PNG, never JPEG-recompressed.
+            preview = await appendPage(output, canvas, {
+              pageMode: profile.pageMode,
+              drawBorder: false,
+              imageFormat: "png",
+              jpegQuality: profile.jpegQuality,
+              marginRatio: AUTO_CROP.marginRatio,
+            });
+          }
           pageImages.push(preview);
           panel.page(batch[at]);
           panel.progress(batch[at], total);
-          panel.done(`Page ${batch[at]} of ${total} cropped`);
+          panel.done(`Page ${batch[at]} cropped${preview.qualityPreserved ? " (original PDF content preserved)" : " (lossless PNG)"}`);
         } finally {
-          // Release each cropped canvas even if encoding or PDF embedding fails.
           canvas.width = 0;
           canvas.height = 0;
         }
@@ -196,19 +253,39 @@ async function assembleAutoCrop({ total, renderAt, panel, clean, label }) {
  * @param {File} file
  * @param {number|null} pageLimit null means "all pages"
  * @param {ScanPanel} panel
- * @param {{clean?: boolean}} [options]
  */
-export async function runAutoCropPdf(file, pageLimit, panel, options = {}) {
+export async function runAutoCropPdf(file, pageLimit, panel) {
   if (file.size > LIMITS.maxLocalPdfBytes) {
     throw new LocalPdfLimitError(
       `This PDF is larger than the ${Math.round(LIMITS.maxLocalPdfBytes / (1024 * 1024))} MB local-processing limit.`);
   }
-  const clean = options.clean !== false;
+  // PDF input is exported from its original page objects. The canvas is only
+  // used to detect crop bounds and create the UI preview; no enhancement or
+  // raster JPEG re-encoding is applied to the downloadable PDF.
+  const clean = false;
 
   panel.title("Opening PDF\u2026");
   panel.beginStep("Loading PDF in browser\u2026");
   const source = await openPdfDocument(file);
+  let originalPdf = null;
   try {
+    try {
+      const { PDFLib } = await ensurePdfEngine();
+      const sourceBytes = new Uint8Array(await file.arrayBuffer());
+      originalPdf = await PDFLib.PDFDocument.load(sourceBytes, { updateMetadata: false });
+      if (originalPdf.getPageCount() !== source.numPages) {
+        logger.warn("PDF page count differs between pdf.js and pdf-lib; refusing raster fallback to protect source quality");
+        originalPdf = null;
+      }
+    } catch (error) {
+      throw new Error(
+        `This PDF could not be opened for source-quality-preserving export. No rasterized replacement was generated: ${error?.message || String(error)}`,
+        { cause: error },
+      );
+    }
+    if (!originalPdf) {
+      throw new Error("This PDF could not be prepared for lossless source-page embedding. No lower-quality export was generated.");
+    }
     panel.finishStep(`Found ${source.numPages} page(s)`);
 
     if (source.numPages > LIMITS.maxLocalPdfPages) {
@@ -225,10 +302,16 @@ export async function runAutoCropPdf(file, pageLimit, panel, options = {}) {
       panel,
       clean,
       label: file.name,
+      preserveOriginalPdf: true,
+      allowDistantRegions: true,
       renderAt: async (pageNumber) => {
         const page = await source.getPage(pageNumber);
         try {
-          return await renderPageToCanvas(page, AUTO_CROP.profile);
+          const rendered = await renderPageToCanvasWithViewport(page, AUTO_CROP.profile);
+          return {
+            ...rendered,
+            sourcePage: originalPdf?.getPage(pageNumber - 1) || null,
+          };
         } finally {
           try {
             page.cleanup?.();
@@ -254,7 +337,7 @@ export async function runAutoCropPdf(file, pageLimit, panel, options = {}) {
  * @param {{clean?: boolean}} [options]
  */
 export async function runAutoCropImages(files, panel, options = {}) {
-  const clean = options.clean !== false;
+  const clean = options.clean === true;
   if (!files.length) throw new LocalPdfLimitError("Select at least one image.");
   if (files.length > LIMITS.maxLocalPdfPages) {
     throw new LocalPdfLimitError(

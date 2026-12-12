@@ -156,64 +156,51 @@ If you change one side, change the other and re-check a rendered page.
 
 ## Auto-crop to A4 (`/auto-crop`)
 
-A different job from scanning: the input is already legible (a PDF or an
-image), but each page carries blank paper around its real content. The page
-cuts that paper and re-lays the content on A4.
+Auto Crop separates measurement from export so the detected content can be
+re-laid out without re-encoding an input PDF.
 
 ```
-PDF / image
-  → pdf.js render (AUTO_CROP.profile: 200 DPI + the full profile's caps)
-     or image decode into the same pixel budget
-  → scan worker `mode: "crop"`
-       · crop-detect.js estimates repeated notebook rules from dense row
-         coverage and regular spacing; a lone graph axis is retained
-       · overlapping vertical separators protect table grids from line masking
-       · the detector ignores confirmed rule rows only in its geometry pass;
-         it never edits the original pixels or erases handwritten strokes
-       · optional flattenPaper (`clean: true`) runs on the cropped source pixels:
-         divide by a large-window blur to whiten paper and fade bright paper
-         to neutral without boosting camera noise
-  → pdf-export.js `pageMode: "a4-margin"`: A4, aspect-fit inside a 5% margin,
-     centred, no frame
+PDF input
+  → pdf.js renders at 300 DPI (12 MP working cap) for crop measurement only
+  → pure-JS crop detector finds the content rectangle and returns cropBox
+  → PDF mode retains credible disconnected regions across the whole page so
+    sparse headings, far-side columns and footers are not clipped
+  → pdf.js viewport converts the rectangle back to PDF user-space coordinates
+  → pdf-lib embeds the original source page as a Form XObject, clipped to that box
+  → A4 page: aspect-fit + margin; original text, vector paths and image XObjects stay intact
+
+Image input
+  → decode at native pixel dimensions (reject >12 MP instead of silently downscaling)
+  → worker detects crop; optional paper whitening is off by default
+  → lossless PNG embedded in the A4 PDF (no JPEG re-compression)
 ```
 
-`crop-detect.js` (`public/static/js/workers/`) is the whole geometry of this
-flow:
+PDF export is deliberately fail-safe: if a source page cannot be embedded
+without rasterizing it (for example, unsupported rotation or malformed source
+PDF), Auto Crop stops with a page-specific error. It does not silently create a
+lower-quality raster replacement. The preview thumbnail is JPEG-compressed
+for the UI only; this does not affect the downloadable PDF.
 
-* the paper tone is estimated from the page-wide 75th-percentile luminance,
-  so ordinary grey scans are not assumed to be pure white;
-* content is anything clearly darker than that estimate **or** visibly
-  saturated in colour (photos and coloured stamps survive);
-* pixels inside the outer 1.2% edge band are excluded from the content mass,
-  preventing a thin frame at the page boundary from dominating the crop;
-* repeated near-full-width rows are considered notebook rules only when at least
-  six rows span 25% of the page and their gaps fit a regular base-spacing model;
-  missing rows are allowed as integer multiples of that spacing;
-* two long vertical separators whose strokes overlap protect a table grid, and
-  a single graph axis is never enough to suppress the horizontal rows;
-* the detector anchors on the largest connected ink component, then includes
-  disconnected components whose ink mass is at least 0.5% of the dominant
-  component. This preserves separate headings, diagrams, columns and footers
-  while ignoring tiny isolated dust/compression specks and distant side-by-side pages;
-* repeated small components aligned down either outside edge are classified as
-  spiral binding; their inner edge clamps the crop so rings and connected edge
-  shadows do not survive as page content;
-  secondary regions must overlap or sit within 8% of the page width from the
-  dominant region's horizontal bounds;
-* the dominant component is percentile-trimmed to reject small outliers,
-  secondary components retain their full bounds, and the combined rectangle
-  is padded by 0.5%. Cropping is abandoned when the detected box is under 1%
-  or over 97% of the page area.
+`crop-detect.js` measures, but never edits, the input pixel buffer:
 
-`a4-margin` is `a4` plus a margin: the same orientation match and centring,
-but the fit is computed against the page minus `A4_CONTENT_MARGIN_RATIO`
-(5% of the short side). `a4` keeps margin 0, so existing output is unchanged.
+* paper tone is estimated from page-wide 75th-percentile luminance;
+* content includes dark ink and saturated colour, preserving coloured stamps;
+* repeated near-full-width rows count as notebook ruling only when at least
+  six rows span 25% of the page and their gaps fit a repeated-spacing model;
+* a lone graph axis is retained; overlapping vertical separators protect
+  table grids from ruling suppression;
+* PDF pages retain credible disconnected regions anywhere on that page, which
+  avoids clipping sparse headings, far-side columns, diagrams and footers;
+* camera-image mode keeps a horizontal proximity guard so an open-book photo
+  does not merge a neighbouring sheet into the current page;
+* repeated edge-aligned components can be classified as spiral binding;
+* the final crop is refined to pixel edges and padded slightly to protect
+  glyphs and equation strokes.
 
-Both the PDF and the image-batch entry points share one pipeline
-(`features/auto-crop/auto-crop-scan.js`), including the pool scheduling and
-the engine-fault retry used by the on-device scan. The page requires the full
-(v2) worker: the light fallback worker has no crop mode.
-
+Raster detection resolution affects only the crop rectangle and UI preview.
+For PDF input, the final page is embedded from the original PDF objects rather
+than rebuilt from the rendered canvas. For image input, PNG output is lossless
+relative to the decoded source pixels.
 ## 9-up booklet (`/booklet`)
 
 A layout-only tool, deliberately separate from the scan flow: it places pages

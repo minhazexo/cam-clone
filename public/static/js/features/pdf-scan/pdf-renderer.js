@@ -47,7 +47,7 @@ export function renderScaleFor(pageSize, profile) {
  * @returns {Promise<HTMLCanvasElement>} the rendered canvas (never tainted
  *          locally — the PDF bytes come from the user's own file)
  */
-export async function renderPageToCanvas(pdfPage, profile = PDF_PROFILES.full) {
+export async function renderPageToCanvasWithViewport(pdfPage, profile = PDF_PROFILES.full) {
   const pageSize = pdfPage.getViewport({ scale: 1 });
   const viewport = pdfPage.getViewport({ scale: renderScaleFor(pageSize, profile) });
   const canvas = document.createElement("canvas");
@@ -55,8 +55,15 @@ export async function renderPageToCanvas(pdfPage, profile = PDF_PROFILES.full) {
   canvas.height = Math.max(1, Math.round(viewport.height));
 
   const context = canvas.getContext("2d");
+  if (!context) throw new Error("Could not create a canvas for the PDF page.");
   await pdfPage.render({ canvasContext: context, viewport }).promise;
-  return canvas;
+  return { canvas, viewport };
+}
+
+/** Render one PDF page to a canvas (without exposing its viewport metadata). */
+export async function renderPageToCanvas(pdfPage, profile = PDF_PROFILES.full) {
+  const rendered = await renderPageToCanvasWithViewport(pdfPage, profile);
+  return rendered.canvas;
 }
 
 /**
@@ -110,6 +117,24 @@ export function canvasToJpegBytes(canvas, quality) {
   });
 }
 
+/** Canvas -> lossless PNG bytes (used by quality-preserving Auto Crop output). */
+export function canvasToPngBytes(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error("PNG encoding failed (toBlob returned null)"));
+          return;
+        }
+        blob.arrayBuffer().then(
+          (buffer) => resolve(new Uint8Array(buffer)),
+          (error) => reject(error),
+        );
+      },
+      "image/png",
+    );
+  });
+}
 /** Canvas -> data URL (used for result previews). */
 export function canvasToDataUrl(canvas, quality) {
   return canvas.toDataURL("image/jpeg", quality);

@@ -52,21 +52,30 @@ describe("cropCanvas", () => {
     };
 
     const source = makeCanvas(32, 24);
+    let requestSeen = null;
     const worker = {
       postMessage(request) {
+        requestSeen = request;
         const pixels = new Uint8Array(request.width * request.height * 4);
         this.onmessage({
-          data: { width: request.width, height: request.height, pixels: pixels.buffer },
+          data: {
+            width: request.width,
+            height: request.height,
+            pixels: pixels.buffer,
+            cropBox: { x: 0, y: 0, width: request.width, height: request.height },
+          },
         });
       },
     };
 
-    const output = await cropCanvas(source, worker, { clean: false });
+    const output = await cropCanvas(source, worker, { clean: false, allowDistantRegions: true });
 
     expect(created).toHaveLength(1);
-    expect(output).toBe(created[0]);
-    expect(output).not.toBe(source);
-    expect(output.width).toBe(source.width);
-    expect(output.height).toBe(source.height);
+    expect(output.canvas).toBe(created[0]);
+    expect(output.canvas).not.toBe(source);
+    expect(output.canvas.width).toBe(source.width);
+    expect(output.canvas.height).toBe(source.height);
+    expect(output.cropBox).toEqual({ x: 0, y: 0, width: 32, height: 24 });
+    expect(requestSeen.allowDistantRegions).toBe(true);
   });
 });

@@ -1,0 +1,122 @@
+/**
+ * Regression tests for quality-preserving Auto Crop PDF export.
+ *
+ * PDF inputs must remain vector/source-page embedded: the detector's canvas
+ * is only used to measure bounds and display previews.
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { PDFDocument, StandardFonts, degrees } from "pdf-lib";
+import { appendOriginalPdfPage, appendPage } from "../../public/static/js/features/pdf-scan/pdf-export.js";
+
+const originalDocument = globalThis.document;
+
+afterEach(() => {
+  if (originalDocument === undefined) delete globalThis.document;
+  else globalThis.document = originalDocument;
+});
+
+function installPreviewCanvas() {
+  globalThis.document = {
+    createElement(name) {
+      expect(name).toBe("canvas");
+      return {
+        width: 1,
+        height: 1,
+        getContext() {
+          return { drawImage() {} };
+        },
+        toDataURL() {
+          return "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyF//9oADAMBAAIAAwAAAB//xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAEDAQE/EAH/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAECAQE/EAH/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/EAH/2Q==";
+        },
+      };
+    },
+  };
+}
+
+describe("appendOriginalPdfPage", () => {
+  test("keeps source page vectors and embedded image XObjects in the A4 output", async () => {
+    installPreviewCanvas();
+
+    const input = await PDFDocument.create();
+    const sourcePage = input.addPage([200, 300]);
+    const font = await input.embedFont(StandardFonts.Helvetica);
+    sourcePage.drawText("ORIGINAL_VECTOR_TEXT", { x: 24, y: 270, size: 10, font });
+
+    const fixturePath = resolve(import.meta.dir, "..", "fixtures", "in_tilt_plain.png");
+    const sourceImage = await input.embedPng(readFileSync(fixturePath));
+    sourcePage.drawImage(sourceImage, { x: 20, y: 80, width: 160, height: 170 });
+
+    const output = await PDFDocument.create();
+    const previewCanvas = {
+      width: 640,
+      height: 960,
+      toDataURL() { return "data:image/jpeg;base64,AA=="; },
+    };
+    const result = await appendOriginalPdfPage(
+      output,
+      sourcePage,
+      { left: 10, bottom: 20, right: 190, top: 280 },
+      previewCanvas,
+      { marginRatio: 0.05 },
+    );
+
+    expect(result.qualityPreserved).toBe(true);
+    expect(result.width).toBe(640);
+    expect(result.height).toBe(960);
+
+    const bytes = await output.save();
+    const pdfText = Buffer.from(bytes).toString("latin1");
+    expect(pdfText).toContain("/Subtype /Form");
+    expect(pdfText).toContain("/Subtype /Image");
+
+    const reopened = await PDFDocument.load(bytes);
+    expect(reopened.getPageCount()).toBe(1);
+    const size = reopened.getPage(0).getSize();
+    expect(Math.round(size.width)).toBe(595);
+    expect(Math.round(size.height)).toBe(842);
+  });
+
+  test("exports image inputs as PNG rather than JPEG", async () => {
+    installPreviewCanvas();
+    const fixturePath = resolve(import.meta.dir, "..", "fixtures", "in_tilt_plain.png");
+    const pngBytes = readFileSync(fixturePath);
+    const sourceCanvas = {
+      width: 800,
+      height: 1100,
+      toBlob(callback, type) {
+        expect(type).toBe("image/png");
+        callback(new Blob([pngBytes], { type }));
+      },
+    };
+    const output = await PDFDocument.create();
+
+    await appendPage(output, sourceCanvas, {
+      pageMode: "a4-margin",
+      drawBorder: false,
+      imageFormat: "png",
+      jpegQuality: 0.82,
+      marginRatio: 0.05,
+    });
+
+    const bytes = await output.save();
+    const pdfText = Buffer.from(bytes).toString("latin1");
+    expect(pdfText).toContain("/Subtype /Image");
+    expect(pdfText).not.toContain("/DCTDecode");
+  });
+  test("refuses rotated source pages instead of rasterizing them", async () => {
+    installPreviewCanvas();
+    const input = await PDFDocument.create();
+    const sourcePage = input.addPage([200, 300]);
+    sourcePage.setRotation(degrees(90));
+    const output = await PDFDocument.create();
+
+    await expect(appendOriginalPdfPage(
+      output,
+      sourcePage,
+      { left: 0, bottom: 0, right: 200, top: 300 },
+      { width: 20, height: 30, toDataURL() { return "data:image/jpeg;base64,AA=="; } },
+    )).rejects.toThrow(/unrotated PDF page/);
+  });
+});

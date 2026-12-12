@@ -135,7 +135,7 @@ function runWorker(canvas, worker, message, inPlace) {
         reject(error);
         return;
       }
-      resolve(target);
+      resolve(inPlace ? target : { canvas: target, cropBox: data.cropBox || null });
     };
 
     worker.onerror = () => {
@@ -152,6 +152,7 @@ function runWorker(canvas, worker, message, inPlace) {
       };
       if (message.mode) request.mode = message.mode;
       if (message.clean !== undefined) request.clean = message.clean;
+      if (message.allowDistantRegions !== undefined) request.allowDistantRegions = message.allowDistantRegions;
       worker.postMessage(request, [imageData.data.buffer]);
     } catch (error) {
       reject(error);
@@ -181,12 +182,17 @@ export function enhanceCanvas(canvas, worker, mode) {
  *
  * @param {HTMLCanvasElement} canvas rendered page or decoded image
  * @param {Worker} worker full (v2) scan worker
- * @param {{clean?: boolean}} [options] `clean` runs the photometry pass on the
- *        cropped result (white paper, dark ink)
- * @returns {Promise<HTMLCanvasElement>} the cropped canvas
+ * @param {{clean?: boolean, allowDistantRegions?: boolean}} [options] `clean`
+ *        whitens paper; `allowDistantRegions` is enabled for PDF pages because
+ *        page boundaries are already known, but disabled for camera images
+ * @returns {Promise<{canvas: HTMLCanvasElement, cropBox: object|null}>} cropped pixels and their source-page bounds
  */
 export function cropCanvas(canvas, worker, options = {}) {
-  return runWorker(canvas, worker, { mode: "crop", clean: options.clean === true }, false);
+  return runWorker(canvas, worker, {
+    mode: "crop",
+    clean: options.clean === true,
+    allowDistantRegions: options.allowDistantRegions === true,
+  }, false);
 }
 
 /**

@@ -139,7 +139,7 @@ async function handleFiles(files) {
 
   try {
     const { bytes, pageImages } = pdfs.length
-      ? await runAutoCropPdf(pdfs[0], pageLimit, panel, { clean })
+      ? await runAutoCropPdf(pdfs[0], pageLimit, panel)
       : await runAutoCropImages(images, panel, { clean });
 
     const blobUrl = setLocalPdfBlob(new Blob([bytes], { type: "application/pdf" }));
