@@ -57,7 +57,13 @@ function init() {
     input: fileInput,
     accept: ACCEPT.pdfOnly,
     multiple: false,
-    onFiles: (files) => handleFile(files[0]),
+    onFiles: (files) => {
+      if (files.length !== 1) {
+        notifyScanFailure(new Error("Select one PDF at a time."));
+        return;
+      }
+      handleFile(files[0]);
+    },
   });
   bindFilePickerButton({
     button: scanButton,
@@ -76,6 +82,11 @@ function init() {
 async function handleFile(file) {
   if (!file || getState().busy) return;
   resetFileInput($("fileInput"));
+
+  if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name || "")) {
+    notifyScanFailure(new Error("Scan PDF accepts PDF files only. Use Auto Crop for image inputs."));
+    return;
+  }
 
   try {
     assertLocalScanAvailable(file, engineReady, PDF_PROFILES.full);
