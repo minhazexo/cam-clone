@@ -8,11 +8,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PDFDocument, StandardFonts, degrees } from "pdf-lib";
-import {
-  appendOriginalPdfPage,
-  appendPage,
-  beginImpositionSheet,
-} from "../../public/static/js/features/pdf-scan/pdf-export.js";
+import { appendPage } from "../../public/static/js/features/pdf-shared/pdf-export.js";
+import { appendOriginalPdfPage } from "../../public/static/js/features/auto-crop/auto-crop-export.js";
+import { beginImpositionSheet } from "../../public/static/js/features/booklet/booklet-export.js";
 
 const originalDocument = globalThis.document;
 
