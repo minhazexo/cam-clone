@@ -123,11 +123,12 @@ class HealthAndPagesTest(RScanAppTestCase):
         # The layout tool must not carry the scan page's ink/enhancement option.
         self.assertNotIn("impositionToggle", html)
 
-    def test_scan_pdf_page_has_no_booklet_option(self):
-        # The 9-up layout lives on /booklet now; the scan page must not darken
-        # pages just to impose them.
+    def test_scan_pdf_page_exposes_source_preserving_booklet_mode(self):
         html = self.client.get("/scan-pdf").get_data(as_text=True)
-        self.assertNotIn("impositionToggle", html)
+        self.assertEqual(self.client.get("/scan-pdf").status_code, 200)
+        self.assertIn('id="impositionToggle"', html)
+        self.assertIn("9-up A4 booklet mode", html)
+        self.assertIn("Skips scan enhancement and JPEG re-encoding", html)
 
     def test_unknown_api_route_answers_json(self):
         response = self.client.get("/api/does-not-exist")
