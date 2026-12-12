@@ -39,18 +39,17 @@ browser page dispatches files into that server PDF job flow or another tool.
 ## 2. Architecture overview
 
 ```
-Browser ──/api/scan────────────► rscan.web.routes.scan
-        ──/api/scan-pdf*───────► rscan.web.routes.pdf ─► rscan.services.pdf_scan_service
-        ──/api/health──────────► rscan.web.routes.health        │
-                                                                ├─► rscan.pdf.renderer   (PyMuPDF → BGR pages)
-                                                                ├─► rscan.scanner.pipeline (OpenCV pipeline)
-                                                                ├─► rscan.pdf.assembler  (BGR pages → PDF)
-                                                                └─► rscan.jobs.*         (state + worker + events)
-                                                                    ▲
-Browser ──/api/scan-pdf-progress/<id> (SSE) ────────────────────────┘
-        ──/api/image/<id>, /api/pdf/<name> ─► rscan.storage
+Browser / (Scan Images) ──/api/scan────────► rscan.web.routes.scan
+                                             └─► image_scan_service → scanner → storage
 
-Browser only: public/static/js/features/pdf-scan/* ─► public/static/js/workers/scan-worker-v2.js (OpenCV.js)
+Browser /scan-pdf ─────┐
+Browser /auto-crop ────┼─ local pdf.js + pdf-lib + public/static/js/workers/*
+Browser /booklet ──────┘
+
+Legacy server PDF API (not wired to a browser tool):
+API client ──/api/scan-pdf* ─► rscan.web.routes.pdf → jobs/services → storage
+
+Shared browser PDF primitives: public/static/js/features/pdf-shared/*
 ```
 
 Dependency direction (never reverse it):
@@ -97,9 +96,9 @@ rscan.web  →  rscan.services  →  { rscan.scanner, rscan.pdf, rscan.jobs }  �
 → `rscan/storage` (`<file_id>.jpg`)
 → JSON `{"pages": [{name, id, width, height} | {name, error}]}`
 
-## 5. Server PDF flow
+## 5. Legacy server PDF API flow (not used by browser tools)
 
-`POST /api/scan-pdf-start` → store the upload → `rscan/jobs/job_worker.start_pdf_scan_job`
+Legacy API only: `POST /api/scan-pdf-start` → store the upload → `rscan/jobs/job_worker.start_pdf_scan_job`
 → `rscan/services/pdf_scan_service.scan_pdf_streaming`:
 
 ```
@@ -112,17 +111,28 @@ translated to SSE frames by `rscan/services/scan_progress_service.py`, which is
 served by `GET /api/scan-pdf-progress/<job_id>`. `POST /api/scan-pdf` is the
 synchronous variant (no progress).
 
-## 6. On-device PDF flow
+## 6. Browser-side PDF tools
 
-`public/static/js/features/pdf-scan/`:
+**Scan PDF** (`/scan-pdf`) owns the scan orchestration in
+`public/static/js/features/pdf-scan/on-device-pdf-scan.js`:
 
 ```
-pdf-engine.js (pdf.js + pdf-lib ready)
-  → pdf-renderer.js  (chunk of pages → canvas at profile DPI)
-  → pdf-processing.js(canvas → worker pool → enhanced canvas; 1 worker/page)
-  → pdf-export.js    (embed JPEG → A4 page, optional frame, in page order)
-  → pdf-lib save()   → blob URL → /api/pdf-* never involved
+features/pdf-shared/pdf-engine.js     (pdf.js + pdf-lib readiness)
+  → pdf-shared/pdf-renderer.js        (page → canvas at profile DPI)
+  → pdf-shared/pdf-processing.js      (OpenCV.js worker client + pool)
+  → pdf-shared/pdf-export.js          (generic scanned-page A4 assembly)
+  → pdf-lib save() → blob URL (no PDF upload)
 ```
+
+The other PDF tools have separate feature folders and exporters:
+
+- Auto Crop: `features/auto-crop/auto-crop-scan.js` and
+  `features/auto-crop/auto-crop-export.js`.
+- Booklet 9-up: `features/booklet/booklet-scan.js`, `booklet-layout.js`,
+  `booklet-trim.js` and `booklet-export.js`.
+
+They reuse only generic primitives from `features/pdf-shared/`; the Scan PDF
+entrypoint never imports either tool.
 
 Pages are processed in chunks of `scanPoolPlan(...).workers` (pool size, with
 the reason surfaced in the UI) so N pages scan at once; the append step stays
@@ -270,7 +280,7 @@ namespace): `docs/DEPLOYMENT.md`.
 | `RScan/Python/scan/scan.py` | **legacy, still functional** | original GCMODE/RMODE/SMODE modes; not used by the web app |
 | `POST /api/scan-pdf` (sync) | **active, secondary** | documented non-SSE alternative to the job flow |
 | `public/static/js/workers/scan-worker.js` | **active fallback** | light enhancer when OpenCV.js cannot load |
-| `PDF_PROFILES.fallback` | **active fallback** | home page's last-resort local scan; legacy output preserved |
+| `PDF_PROFILES.fallback` | **legacy compatibility profile** | retained for older direct callers; no current browser route uses it |
 | `trim_coil_margin` (postprocessing) | **implemented, unused** | parity-ported for future coil work; do not delete |
 
 Do not delete legacy paths without checking callers
@@ -383,8 +393,8 @@ that break the product if violated; this list is the structural contract.
 | **Scan PDF pipeline** | `public/static/js/features/pdf-scan/` | `public/static/js/scanpdf.js`, `docs/PDF_PIPELINE.md` |
 | **Auto Crop pipeline** | `public/static/js/features/auto-crop/` | `public/static/js/autocrop.js` |
 | **Booklet 9-up pipeline** | `public/static/js/features/booklet/` | `public/static/js/booklet.js` |
-| **PDF scan endpoints / SSE** | `rscan/web/routes/pdf.py` | `rscan/services/pdf_scan_service.py`, `public/static/js/api/pdf-api.js` |
-| **job state / worker / progress events** | `rscan/jobs/` | `rscan/services/scan_progress_service.py`, `public/static/js/features/pdf-scan/pdf-progress.js` |
+| **legacy server PDF endpoints / SSE** | `rscan/web/routes/pdf.py` | `rscan/services/pdf_scan_service.py`, legacy `public/static/js/api/pdf-api.js` |
+| **legacy job state / progress events** | `rscan/jobs/` | `rscan/services/scan_progress_service.py`, legacy `public/static/js/features/pdf-scan/pdf-progress.js` |
 | **artifact storage** | `rscan/storage/` | `rscan/services/*`, `rscan/web/routes/{images,pdf}.py` |
 | **settings / limits / env vars** | `rscan/config/settings.py` | `public/static/js/core/constants.js`, `docs/DEPLOYMENT.md`, `.env.example` |
 | **error types / status codes / messages** | `rscan/errors.py` | error handlers in `rscan/web/app_factory.py`, `docs/API.md` |
