@@ -17,7 +17,7 @@ import {
   PDF_PROFILES, ENDPOINTS, LIMITS, SCAN_POOL, THUMBNAIL_MAX_SIDE,
   scanPoolPlan, usableCores,
 } from "../../public/static/js/core/constants.js";
-import { planPageChunks } from "../../public/static/js/features/pdf-scan/pdf-processing.js";
+import { planPageChunks } from "../../public/static/js/features/pdf-shared/pdf-processing.js";
 
 describe("safeFilename", () => {
   test("keeps safe characters and extensions", () => {
