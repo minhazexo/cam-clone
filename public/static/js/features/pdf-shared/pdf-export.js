@@ -7,7 +7,7 @@
  *  - `a4`       : uniform A4 pages, orientation matched to the image, image
  *                 aspect-fit and centred (full-bleed, no white bands);
  *  - `a4-margin`: A4 with a blank margin — the content is aspect-fit inside
- *                 the margin and centred (Auto Crop page);
+ *                 the margin and centred;
  *  - `source`   : legacy page-per-image at the PDF's own page size.
  */
 
@@ -28,8 +28,9 @@ export async function createOutputDocument() {
 }
 
 /**
- * Append one raster image page to the output document. Auto Crop always uses
- * lossless PNG for image inputs; PDF inputs use appendOriginalPdfPage instead.
+ * Append one raster image page to the output document. The caller selects
+ * PNG or JPEG encoding and the desired page mode; source-PDF exporters live
+ * inside the feature that owns their crop/layout policy.
  *
  * @param {object} output pdf-lib document
  * @param {HTMLCanvasElement} canvas scanned page (already enhanced)
@@ -58,7 +59,7 @@ export async function appendPage(output, canvas, options) {
 
   const [pageWidth, pageHeight] = pageSize;
   const pdfPage = output.addPage(pageSize);
-  // `a4-margin` keeps a blank border around the content (the Auto Crop page);
+  // `a4-margin` keeps a blank border around the content;
   // `a4` stays full-bleed, so its math is unchanged (margin 0).
   const margin = options.pageMode === "a4-margin"
     ? Math.min(pageWidth, pageHeight)
