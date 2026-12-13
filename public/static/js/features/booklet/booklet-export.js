@@ -3,11 +3,11 @@
  * Keeps source PDF page objects in the output; preview canvas is UI-only.
  */
 import { A4_PAGE, THUMBNAIL_MAX_SIDE } from "../../core/constants.js";
+import { canvasThumbnail, canvasToDataUrl } from "../pdf-shared/pdf-renderer.js";
 import {
   getEmbeddedPageCellTransform,
   getImpositionCellRect,
 } from "./booklet-layout.js";
-import { canvasThumbnail, canvasToDataUrl } from "../pdf-shared/pdf-renderer.js";
 
 /**
  * Start one portrait A4 9-up booklet sheet.
