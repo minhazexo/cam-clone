@@ -19,9 +19,9 @@ import { EngineUnavailableError, LocalPdfLimitError } from "../../core/errors.js
 import { logger } from "../../core/logger.js";
 import { ensurePdfEngine, openPdfDocument } from "../pdf-shared/pdf-engine.js";
 import { appendPage, createOutputDocument, saveOutputDocument } from "../pdf-shared/pdf-export.js";
-import { appendOriginalPdfPage } from "./auto-crop-export.js";
 import { acquireWorkers, cropCanvas, releaseWorkers } from "../pdf-shared/pdf-processing.js";
 import { isSmallScreen, renderPageToCanvasWithViewport } from "../pdf-shared/pdf-renderer.js";
+import { appendOriginalPdfPage } from "./auto-crop-export.js";
 
 /**
  * @typedef {import('../pdf-scan/on-device-pdf-scan.js').ScanPanel} ScanPanel
