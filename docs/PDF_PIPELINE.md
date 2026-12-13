@@ -202,11 +202,11 @@ than rebuilt from the rendered canvas. For image input, PNG output is lossless
 relative to the decoded source pixels.
 ## 9-up booklet (`/booklet`)
 
-Both routes use the same source-preserving imposition pipeline. On `/scan-pdf`,
-enable **9-up A4 booklet mode** before choosing the PDF. That mode bypasses the
-OpenCV scan worker and the normal 200-DPI/JPEG scan export; it sends the source
-PDF directly to `runBookletImpose()`. The dedicated `/booklet` route uses the
-same pipeline.
+Booklet 9-up is an independent tool with its own page entrypoint
+(`public/static/js/booklet.js`) and feature modules under
+`public/static/js/features/booklet/`. It is not a mode or branch inside
+`/scan-pdf`. The Booklet entrypoint calls `runBookletImpose()` directly and
+does not start the Scan PDF enhancement worker.
 
 Each group of 18 source pages produces two portrait A4 sheets. The front order
 is `1,3,5 / 7,9,11 / 13,15,17`; the reverse is
