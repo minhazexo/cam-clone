@@ -8,7 +8,8 @@
  *                 aspect-fit and centred (full-bleed, no white bands);
  *  - `a4-margin`: A4 with a blank margin — the content is aspect-fit inside
  *                 the margin and centred;
- *  - `source`   : legacy page-per-image at the PDF's own page size.
+ *  - `source`   : one page per image at the image's own pixel size (Auto
+ *                 Crop's cropped pages use this: no sheet, no margin).
  */
 
 import {

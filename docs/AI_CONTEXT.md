@@ -37,7 +37,8 @@ RScan/Python/scan/         legacy compat shims (documented in AGENTS.md §16)
 
 1. Scan Images (`/`): image-only selection → `POST /api/scan` → JPEG pages.
 2. Scan PDF (`/scan-pdf`): local pdf.js → OpenCV worker → pdf-lib.
-3. Auto Crop (`/auto-crop`): local PDF/image content detection → crop → A4 PDF.
+3. Auto Crop (`/auto-crop`): local PDF/image content detection → crop → one page
+   per crop, at the crop's own size (no A4 sheet added).
 4. Booklet 9-up (`/booklet`): original PDF page objects → front/back A4 sheets.
 
 The server-side PDF API endpoints remain available for compatibility, but no

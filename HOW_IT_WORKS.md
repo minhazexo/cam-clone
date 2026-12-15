@@ -21,7 +21,7 @@ tools**; legacy server-side PDF endpoints remain available for API compatibility
 |---|---|---|---|
 | **Scan Images** | `/` | Server (OpenCV pipeline) | Scanned JPEGs |
 | **Scan PDF** | `/scan-pdf` | Entirely in the browser (WASM) | Scanned PDF |
-| **Auto Crop** | `/auto-crop` | Entirely in the browser | Cropped A4 PDF |
+| **Auto Crop** | `/auto-crop` | Entirely in the browser | Cropped PDF (page = content box) |
 | **Booklet 9-up** | `/booklet` | Entirely in the browser | Duplex 9-up A4 sheets |
 
 The defining constraint: **the same scanning algorithm exists twice** — once in

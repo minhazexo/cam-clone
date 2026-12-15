@@ -72,7 +72,11 @@ async function handleFile(file) {
 
     setDownloadAllHandler($("btnDownloadAll"), () => downloadUrl(blobUrl, downloadName));
     clearResultsGrid();
-    renderLocalPageGrid(resultsGrid(), file.name, pageImages);
+    const grid = resultsGrid();
+    // One A4 sheet holds 9 pages. Give it a full-width card, or each page is
+    // about 100 px wide on screen and the sheet reads as a blur.
+    grid?.classList.add("results-grid--sheet");
+    renderLocalPageGrid(grid, file.name, pageImages);
     showResultsView();
   } catch (error) {
     const message = error?.message ? error.message : String(error);
@@ -98,6 +102,7 @@ function resetToUpload() {
   if (getState().busy) return;
   resetResults();
   clearResultsGrid();
+  resultsGrid()?.classList.remove("results-grid--sheet");
   setDownloadAllHandler($("btnDownloadAll"), null);
   panel.reset();
   showUploadView();

@@ -352,8 +352,11 @@ button{font-family:inherit}
   width:100%;aspect-ratio:3/4;object-fit:contain;
   background:#12141f;display:block;
 }
-.result-card-body{padding:1rem}
-.result-card-name{
+/* Booklet 9-up: 9 pages share one card, so the sheet gets the full row. */
+.results-grid--sheet{grid-template-columns:1fr}
+.results-grid--sheet .result-card{max-width:840px;margin:0 auto;width:100%}
+.results-grid--sheet .result-card-img{aspect-ratio:auto;height:auto}
+.result-card-body{padding:1rem}.result-card-name{
   font-size:.86rem;font-weight:700;color:var(--text);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }

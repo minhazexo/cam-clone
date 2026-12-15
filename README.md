@@ -27,8 +27,8 @@ RScan exposes four tools with separate routes and feature modules:
 |---|---|---|
 | **Scan Images** (`/`) | Flask + OpenCV | batch photo scanning and enhancement |
 | **Scan PDF** (`/scan-pdf`) | pdf.js + OpenCV.js + pdf-lib in browser | full-quality local PDF scanning |
-| **Auto Crop** (`/auto-crop`) | browser + OpenCV.js + pdf-lib | removing blank page margins and placing content on A4 |
-| **Booklet 9-up** (`/booklet`) | browser + pdf-lib | duplex front/back 9-up A4 layout without rescanning |
+| **Auto Crop** (`/auto-crop`) | browser + OpenCV.js + pdf-lib | removing blank page margins; each output page is the content box |
+| **Booklet 9-up** (`/booklet`) | browser + pdf-lib | duplex front/back 9-up A4 layout; pages are placed whole, with no crop and no rescan |
 
 The legacy server-side PDF API remains available for compatibility, but no
 browser page dispatches a PDF to that workflow.
@@ -51,6 +51,9 @@ Python pipeline (`bun run parity`).
   a consistent canvas aspect ratio.
 * **Uniform A4 output** — every PDF page is A4 (orientation matched to the
   image, full-bleed) with a thin black frame.
+* **Lossless 9-up booklet** — each source page is embedded whole from its own
+  CropBox, so the layout only reorders pages into front/back sheets. The source
+  JPEG/DCT stream is copied byte for byte, and every cell gets one scale.
 * **Per-page progress** — the browser PDF tools show local processing steps.
   Legacy server PDF jobs still expose their SSE progress API.
 * **Page-limit picker** — 10/20/30/40/50/All on both scan pages (local caps:
@@ -133,7 +136,7 @@ public/static/js/
     image-scan/             Scan Images
     pdf-scan/               Scan PDF orchestration
     auto-crop/              Auto Crop pipeline + exporter
-    booklet/                Booklet ordering, trim + exporter
+    booklet/                Booklet ordering, layout + exporter
     pdf-shared/             generic PDF engine/render/worker/export primitives
   workers/                 OpenCV.js workers + geometry port + engine loader
 templates/                 Jinja layout, partials, pages

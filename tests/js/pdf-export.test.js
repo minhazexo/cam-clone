@@ -96,11 +96,6 @@ describe("booklet JPEG source-pixel preservation", () => {
         sourcePage,
         { width: 800, height: 1120 },
         0,
-        {
-          pdfBounds: { left: 10, bottom: 20, right: 290, top: 400 },
-          previewBounds: { x: 18, y: 20, width: 764, height: 1080 },
-          trimmed: true,
-        },
       );
       sheet.finish();
     } finally {
@@ -118,7 +113,7 @@ describe("booklet JPEG source-pixel preservation", () => {
   });
 });
 describe("appendOriginalPdfPage", () => {
-  test("keeps source page vectors and embedded image XObjects in the A4 output", async () => {
+  test("writes the cropped page at the crop size, with source vectors and image XObjects", async () => {
     installPreviewCanvas();
 
     const input = await PDFDocument.create();
@@ -141,7 +136,6 @@ describe("appendOriginalPdfPage", () => {
       sourcePage,
       { left: 10, bottom: 20, right: 190, top: 280 },
       previewCanvas,
-      { marginRatio: 0.05 },
     );
 
     expect(result.qualityPreserved).toBe(true);
@@ -156,9 +150,10 @@ describe("appendOriginalPdfPage", () => {
 
     const reopened = await PDFDocument.load(bytes);
     expect(reopened.getPageCount()).toBe(1);
+    // The page is the crop box itself: 180 x 260 points, no A4 sheet added.
     const size = reopened.getPage(0).getSize();
-    expect(Math.round(size.width)).toBe(595);
-    expect(Math.round(size.height)).toBe(842);
+    expect(Math.round(size.width)).toBe(180);
+    expect(Math.round(size.height)).toBe(260);
   });
 
   test("exports image inputs as PNG rather than JPEG", async () => {

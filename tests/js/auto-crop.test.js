@@ -341,11 +341,11 @@ describe("PDF crop coordinate mapping", () => {
   });
 });
 describe("auto-crop profile", () => {
-  test("outputs A4 pages with a margin and no frame", () => {
-    expect(AUTO_CROP.profile.pageMode).toBe("a4-margin");
+  test("keeps each cropped page at its own size with no sheet and no frame", () => {
+    expect(AUTO_CROP.profile.pageMode).toBe("source");
     expect(AUTO_CROP.profile.drawBorder).toBe(false);
     expect(AUTO_CROP.profile.renderDpi).toBe(300);
-    expect(AUTO_CROP.marginRatio).toBeGreaterThan(0);
-    expect(AUTO_CROP.marginRatio).toBeLessThan(0.2);
+    // No A4 sheet is added after the crop, so there is no sheet margin.
+    expect(AUTO_CROP.marginRatio).toBeUndefined();
   });
 });

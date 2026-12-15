@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — Booklet no longer changes page quality
+
+- Booklet 9-up no longer crops or trims a page before placing it. Each page is
+  embedded whole from its own CropBox, so the layout step only reorders pages
+  into front/back sheets.
+- The old margin trim zoomed the remaining content to fill the cell. A page
+  with a 10% margin was enlarged about 11%, and every page got its own scale,
+  so the same 200 DPI source image was drawn at a different resolution in each
+  cell. Whole-page placement gives every cell one scale (600 DPI for a 200 DPI
+  A4 page) and copies the source JPEG/DCT stream byte for byte.
+- Removed `features/booklet/booklet-trim.js` (and its test): the detector is
+  still used by Auto Crop, which owns cropping.
+
+### Changed — Auto Crop pages are the crop, not an A4 sheet
+
+- Each cropped page's PDF page box is now the detected content rectangle, so no
+  A4 sheet and no blank margin are added after the crop. Printers and viewers
+  no longer receive a page of white paper around every crop.
+- PDF input pages are still embedded from their original page objects: the
+  embedded page is drawn at 1:1 inside the crop box, so text, vectors and image
+  streams keep their source detail.
+- Image input pages use the `source` page mode, so the page equals the cropped
+  image.
+- Page labels, the download name (`*_cropped.pdf`) and the `/auto-crop` copy no
+  longer claim A4 output.
+
+### Fixed — Booklet 9-up result preview looked blurry
+
+- Encode one preview per A4 sheet at its full 1240x1754 size. The shared
+  960 px page-thumbnail bound left each of the 9 pages about 100 px wide, so a
+  sheet read as a blur.
+- Downscale each page into its 3x3 cell in halving steps with high smoothing.
+  A single `drawImage()` from a 300 DPI render to a 413 px cell averaged thin
+  pen strokes into the paper.
+- Render the analysis/preview canvas at 150 DPI instead of 300. One 3x3 cell is
+  413x585 px, so the preview lost nothing and each page took about a quarter of
+  the time.
+- Booklet result cards take the full row, so the 9 pages on a sheet stay
+  readable on screen.
+
 ### Refactored — isolate the four scanner tools
 
 - Scan Images now accepts image formats only; dropped PDFs are not routed into

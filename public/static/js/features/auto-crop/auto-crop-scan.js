@@ -1,13 +1,13 @@
 /**
  * Auto-crop scan pipeline (`/auto-crop`).
  *
- * One idea: find the real content of every page, cut the blank paper around
- * it, then place the content on a uniform A4 sheet with a small margin.
+ * One idea: find the real content of every page and cut the blank paper around
+ * it. The output page is the crop itself — no A4 sheet and no blank margin.
  *
  *   PDF   -> pdf.js renders each page at the `AUTO_CROP.profile` DPI
  *   image -> decoded into a canvas at the same pixel budget
  *     -> scan worker `mode: "crop"` (crop-detect.js + optional photometry)
- *     -> pdf-lib appends an A4 page, aspect-fit inside the margin
+ *     -> pdf-lib appends a page the size of the detected content box
  *
  * Pages are processed in chunks of N (the worker pool size), one worker per
  * page, and appended strictly in document order — same scheduling model as
@@ -199,7 +199,6 @@ async function assembleAutoCrop({ total, renderAt, panel, clean, label, preserve
             try {
               preview = await appendOriginalPdfPage(
                 output, result.sourcePage, bounds, canvas, {
-                  marginRatio: AUTO_CROP.marginRatio,
                   jpegQuality: profile.jpegQuality,
                 },
               );
@@ -216,12 +215,12 @@ async function assembleAutoCrop({ total, renderAt, panel, clean, label, preserve
               );
             }
             // Image inputs are embedded as PNG, never JPEG-recompressed.
+            // `source`: the page is the cropped image, not an A4 sheet.
             preview = await appendPage(output, canvas, {
               pageMode: profile.pageMode,
               drawBorder: false,
               imageFormat: "png",
               jpegQuality: profile.jpegQuality,
-              marginRatio: AUTO_CROP.marginRatio,
             });
           }
           pageImages.push(preview);
@@ -236,10 +235,10 @@ async function assembleAutoCrop({ total, renderAt, panel, clean, label, preserve
       index += batch.length;
     }
 
-    panel.beginStep("Building A4 PDF\u2026");
+    panel.beginStep("Building cropped PDF\u2026");
     panel.title("Assembling PDF\u2026");
     const bytes = await saveOutputDocument(output);
-    panel.finishStep("Done! A4 PDF ready");
+    panel.finishStep("Done! Cropped PDF ready");
     panel.title("Auto crop complete");
     logger.info("auto-crop scan finished", { pages: total, clean, source: label });
     return { bytes, pageImages };
@@ -249,7 +248,7 @@ async function assembleAutoCrop({ total, renderAt, panel, clean, label, preserve
 }
 
 /**
- * Auto-crop a PDF into an A4 PDF.
+ * Auto-crop a PDF into a PDF whose pages are the cropped content.
  *
  * @param {File} file
  * @param {number|null} pageLimit null means "all pages"
@@ -331,7 +330,7 @@ export async function runAutoCropPdf(file, pageLimit, panel) {
   }
 }
 /**
- * Auto-crop image files into one A4 PDF (one page per image).
+ * Auto-crop image files into one PDF (one page per cropped image).
  *
  * @param {File[]} files images, in page order
  * @param {ScanPanel} panel

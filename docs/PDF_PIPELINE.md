@@ -153,10 +153,12 @@ differ, but the *layout* matches:
 
 If you change one side, change the other and re-check a rendered page.
 
-## Auto-crop to A4 (`/auto-crop`)
+## Auto-crop (`/auto-crop`)
 
 Auto Crop separates measurement from export so the detected content can be
-re-laid out without re-encoding an input PDF.
+written without re-encoding an input PDF. The output page is the crop itself:
+its page box equals the detected content rectangle, so no A4 sheet and no blank
+margin are added after the crop.
 
 ```
 PDF input
@@ -166,12 +168,13 @@ PDF input
     sparse headings, far-side columns and footers are not clipped
   → pdf.js viewport converts the rectangle back to PDF user-space coordinates
   → pdf-lib embeds the original source page as a Form XObject, clipped to that box
-  → A4 page: aspect-fit + margin; original text, vector paths and image XObjects stay intact
+  → page box = the crop box, content drawn 1:1; original text, vector paths and
+    image XObjects stay intact
 
 Image input
   → decode at native pixel dimensions (reject >12 MP instead of silently downscaling)
   → worker detects crop; optional paper whitening is off by default
-  → lossless PNG embedded in the A4 PDF (no JPEG re-compression)
+  → lossless PNG in a page the size of the cropped image (no JPEG re-compression)
 ```
 
 PDF export is deliberately fail-safe: if a source page cannot be embedded
@@ -239,21 +242,24 @@ three times the zoom to view it at the same physical size.
 
 The composite A4 canvas is preview-only and released after each sheet. The
 downloaded PDF contains original page Form XObjects, not the preview bitmap.
+It is 1240×1754 (150 DPI per page), so one 3×3 cell is 413×585 px — the size the
+results grid shows — and each page is scaled into its cell in halving steps.
+One preview is encoded per sheet at that size, and each sheet card takes the
+full row: nine pages share one card, so a page-thumbnail bound would make every
+page about 100 px wide and the sheet would read as a blur.
 
-### Lossless blank-margin trim
+### Pages are placed whole
 
-Before placement, each page is rendered separately for a disposable geometry
-analysis only. The content detector measures non-paper regions, including
-disconnected headings, columns and diagrams, and converts the detected
-rectangle back to PDF user-space coordinates. A small additional safety pad
-is retained to protect Bengali glyphs, punctuation and equation marks.
+The booklet is a layout tool: it only moves pages into the front/back order and
+into their 3×3 cells. Each source page is embedded from its own CropBox, with
+no crop, no blank-margin trim and no second resample.
 
-The output calls `embedPage()` with that clipped PDF-space rectangle. This
-changes only the visible page bounds: the source content stream, image XObject
-and JPEG/DCT byte stream remain untouched. If detection is uncertain, the
-page is rotated, the canvas cannot be read, or the proposed box is implausibly
-small, the complete original page is embedded instead. No sharpening or
-upscaling filter is applied to the source scan.
+Clipping a page would also zoom its remaining content to fill the cell. A page
+whose content covered 90% of the sheet would then be enlarged about 11%, and
+each page would land at a different scale. Placing the whole page gives one
+scale for every cell: with a 200 DPI A4 source image (1653 px over 8.27 in) the
+cell is 2.75 in, so the page lands at 600 DPI, and the source JPEG/DCT stream is
+copied byte for byte.
 
 
 ## Failure modes

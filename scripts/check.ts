@@ -35,7 +35,6 @@ const required = [
   "public/static/js/features/auto-crop/auto-crop-export.js",
   "public/static/js/features/booklet/booklet-scan.js",
   "public/static/js/features/booklet/booklet-layout.js",
-  "public/static/js/features/booklet/booklet-trim.js",
   "public/static/js/features/booklet/booklet-export.js",
 ];
 

@@ -128,8 +128,9 @@ The other PDF tools have separate feature folders and exporters:
 
 - Auto Crop: `features/auto-crop/auto-crop-scan.js` and
   `features/auto-crop/auto-crop-export.js`.
-- Booklet 9-up: `features/booklet/booklet-scan.js`, `booklet-layout.js`,
-  `booklet-trim.js` and `booklet-export.js`.
+- Booklet 9-up: `features/booklet/booklet-scan.js`, `booklet-layout.js` and
+  `booklet-export.js`. The booklet never crops a page; it only places whole
+  pages in the front/back order.
 
 They reuse only generic primitives from `features/pdf-shared/`; the Scan PDF
 entrypoint never imports either tool.

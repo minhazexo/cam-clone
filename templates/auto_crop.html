@@ -1,14 +1,14 @@
 {% extends "layouts/base.html" %}
 
-{% block title %}RScan — Auto Crop to A4{% endblock %}
-{% block description %}RScan auto crop: cut the blank paper around the content of PDF pages and images, then place the content on a clean A4 page. Runs fully in your browser.{% endblock %}
+{% block title %}RScan — Auto Crop{% endblock %}
+{% block description %}RScan auto crop: cut the blank paper around the content of PDF pages and images. Each output page is the cropped content itself, with no A4 sheet added. Runs fully in your browser.{% endblock %}
 
 {% block content %}
     <section class="upload-section" id="uploadSection">
         <div class="hero">
-            <span class="eyebrow">edge-to-edge crop · A4 output · 100% in your browser</span>
+            <span class="eyebrow">edge-to-edge crop · page = content · 100% in your browser</span>
             <h1 class="hero-title">Cut the empty paper, <span class="grad-text">keep the content</span></h1>
-            <p class="hero-sub">Every page is measured for its real content — text, photos, tables — the blank border is removed, and the content is placed neatly on A4. PDFs keep their original embedded image/vector quality.</p>
+            <p class="hero-sub">Every page is measured for its real content — text, photos, tables — and the blank border is removed. Each output page ends where the content ends: no A4 sheet and no blank margin is added on top. PDFs keep their original embedded image/vector quality.</p>
 
             {# Page contract (static/js/autocrop.js): uploadZone, fileInput, btnAutoCrop, engineStatus #}
             <div class="upload-zone" id="uploadZone">
@@ -22,7 +22,7 @@
                 <div class="upload-buttons">
                     <button class="btn btn-primary" id="btnAutoCrop" type="button" disabled>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 2v4M2 6h4M18 22v-4M22 18h-4"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
-                        Auto Crop to A4
+                        Auto Crop
                     </button>
                 </div>
                 <div class="upload-options">
@@ -36,7 +36,7 @@
             <ul class="trust-row" aria-label="Highlights">
                 <li><strong>No upload</strong><span>file never leaves device</span></li>
                 <li><strong>Edge to edge</strong><span>content box detected per page</span></li>
-                <li><strong>A4 out</strong><span>content centred with a margin</span></li>
+                <li><strong>No A4 sheet</strong><span>each page is the content box</span></li>
                 <li><strong>No stretch</strong><span>content keeps its shape</span></li>
             </ul>
         </div>
@@ -50,7 +50,7 @@
     <!--
       Auto-crop flow: pdf.js render -> /static/js/workers/scan-worker-v2.js
       (mode "crop"; detection in /static/js/workers/crop-detect.js) ->
-      pdf-lib assembly on A4 with a margin.
+      pdf-lib page the size of the detected content box.
     -->
     <script src="/static/js/autocrop.js" type="module"></script>
 {% endblock %}

@@ -118,27 +118,21 @@ describe("frontend asset paths", () => {
     expect(cropEntry).toContain("features/auto-crop/auto-crop-scan.js");
     expect(bookletEntry).toContain("features/booklet/booklet-scan.js");
   });
-  test("booklet trims only blank margins and preserves original PDF page objects", () => {
+  test("booklet places whole original pages and never crops them", () => {
     const booklet = readFileSync(join(STATIC, "js", "features", "booklet", "booklet-scan.js"), "utf8");
-    const trim = readFileSync(join(STATIC, "js", "features", "booklet", "booklet-trim.js"), "utf8");
     const exporter = readFileSync(join(STATIC, "js", "features", "booklet", "booklet-export.js"), "utf8");
     const autoCropExporter = readFileSync(join(STATIC, "js", "features", "auto-crop", "auto-crop-export.js"), "utf8");
 
-    expect(booklet).toContain("detectPdfPageContentCrop(");
-    expect(booklet).toContain("sheet.addEmbeddedPage(");
-    expect(trim).toContain("allowDistantRegions: true");
-    expect(trim).toContain("EXTRA_SAFETY_PADDING");
-    expect(trim).toContain("convertToPdfPoint");
+    // The layout tool must not change page content: no crop detector, no trim.
+    expect(booklet).not.toContain("detectPdfPageContentCrop");
+    expect(booklet).not.toContain("booklet-trim");
+    expect(booklet).toContain("sheet.addEmbeddedPage(sourcePage, previewCanvas, cell)");
+    expect(exporter).toContain("output.embedPage(sourcePage, bounds)");
+    expect(exporter).toContain("left: cropBox.x,");
+    expect(exporter).toContain("right: cropBox.x + cropBox.width,");
     expect(autoCropExporter).toContain("output.embedPage(sourcePage, bounds)");
-    expect(exporter).toContain("previewBounds.x");
-  });
-  test("booklet crop result remains available after per-page cleanup", () => {
-    const booklet = readFileSync(join(STATIC, "js", "features", "booklet", "booklet-scan.js"), "utf8");
-    const pageLoop = booklet.slice(booklet.indexOf("for (let cell ="), booklet.indexOf("pageImages.push"));
-
-    expect(pageLoop).toMatch(/let pageCrop = null;\s*try\s*\{/);
-    expect(pageLoop).toContain("pageCrop = detectPdfPageContentCrop(");
-    expect(pageLoop).toContain("pageCrop?.trimmed");
+    expect(exporter).toContain("downscaleRegion(");
+    expect(exporter).toContain("previewBounds,");
   });
   test("ES module imports resolve to existing files", () => {
     const jsRoot = join(STATIC, "js");

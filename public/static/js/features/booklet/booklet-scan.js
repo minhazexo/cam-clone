@@ -19,20 +19,21 @@ import { createOutputDocument, saveOutputDocument } from "../pdf-shared/pdf-expo
 import { renderPageToCanvasWithViewport } from "../pdf-shared/pdf-renderer.js";
 import { beginImpositionSheet } from "./booklet-export.js";
 import { buildBookletPlan } from "./booklet-layout.js";
-import { detectPdfPageContentCrop } from "./booklet-trim.js";
 
 /**
- * The render is used only to draw the small results preview. Actual PDF cells
- * are embedded from the original PDF objects at their native vector/image
- * resolution, so this render DPI cannot reduce downloadable detail.
+ * The render is used only to draw the small results preview and to measure
+ * blank margins. Actual PDF cells are embedded from the original PDF objects
+ * at their native vector/image resolution, so this render DPI cannot reduce
+ * downloadable detail.
+ *
+ * 150 DPI gives a 1240x1754 canvas: one 3x3 cell is 413x585 px, which is the
+ * sheet preview size, so a page is drawn almost one to one. 300 DPI took four
+ * times longer per page and looked the same in the grid.
  */
 const BOOKLET_PREVIEW_PROFILE = {
   ...PDF_PROFILES.full,
   name: "bookletPreview",
-  // 300 DPI is used only to measure blank margins and render the UI preview.
-  // The downloadable PDF embeds the original page objects; this render is
-  // never used to create or replace the source image streams.
-  renderDpi: 300,
+  renderDpi: 150,
   maxPagePixels: 12000000,
   useEngineLoader: false,
   drawBorder: false,
@@ -103,7 +104,6 @@ export async function runBookletImpose(file, panel, pageLimit = null) {
     const output = await createOutputDocument();
     const pageImages = [];
     let placed = 0;
-    let trimmedPages = 0;
 
     for (const group of groups) {
       const sides = [
@@ -124,7 +124,6 @@ export async function runBookletImpose(file, panel, pageLimit = null) {
 
             const pdfJsPage = await source.getPage(pageNumber);
             let previewCanvas = null;
-            let pageCrop = null;
             try {
               const rendered = await renderPageToCanvasWithViewport(
                 pdfJsPage,
@@ -132,25 +131,11 @@ export async function runBookletImpose(file, panel, pageLimit = null) {
               );
               previewCanvas = rendered.canvas;
 
+              // The whole source page is embedded, unchanged. The booklet only
+              // puts it in its 3x3 cell: no crop, no margin trim and no second
+              // resample, so the page keeps the quality of the dropped PDF.
               const sourcePage = sourcePages[pageNumber - 1];
-              pageCrop = detectPdfPageContentCrop(
-                previewCanvas,
-                rendered.viewport,
-                sourcePage,
-              );
-
-              // Trim only blank outer paper using the detector canvas. The
-              // downloadable PDF still embeds the original page objects and
-              // image streams; no pixel is re-encoded or resampled. Cropping
-              // the empty margins lets the handwriting occupy more of each
-              // 3x3 cell without sacrificing source detail.
-              await sheet.addEmbeddedPage(
-                sourcePage,
-                previewCanvas,
-                cell,
-                pageCrop,
-              );
-              if (pageCrop.trimmed) trimmedPages += 1;
+              await sheet.addEmbeddedPage(sourcePage, previewCanvas, cell);
             } finally {
               if (previewCanvas) {
                 previewCanvas.width = 0;
@@ -166,9 +151,7 @@ export async function runBookletImpose(file, panel, pageLimit = null) {
             placed += 1;
             panel.page(pageNumber);
             panel.progress(placed, total);
-            panel.done(
-              `Original page ${pageNumber} placed${pageCrop?.trimmed ? " (blank margins clipped losslessly)" : ""}`,
-            );
+            panel.done(`Original page ${pageNumber} placed unchanged`);
           }
 
           pageImages.push(sheet.finish());
@@ -183,14 +166,13 @@ export async function runBookletImpose(file, panel, pageLimit = null) {
     panel.beginStep("Saving source-quality PDF…");
     panel.title("Assembling booklet…");
     const bytes = await saveOutputDocument(output);
-    panel.finishStep(`Done! Original PDF detail preserved; ${trimmedPages} page(s) had blank margins trimmed`);
+    panel.finishStep("Done! Original PDF pages placed unchanged");
     panel.title("Booklet complete");
 
     logger.info("booklet finished", {
       pages: total,
       sheets: pageImages.length,
-      output: "original PDF page objects embedded individually; blank margins clipped losslessly",
-      trimmedPages,
+      output: "whole original PDF pages embedded in order; no crop, no recompression",
       rasterFallback: false,
     });
     return { bytes, pageImages };

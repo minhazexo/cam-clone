@@ -3,7 +3,7 @@
  *
  * Drops a PDF (or image batch) and the browser: pdf.js renders pages, the
  * scan worker finds the real content box and crops the blank paper around it,
- * pdf-lib places each cropped page on a uniform A4 sheet. Nothing is uploaded.
+ * pdf-lib writes each cropped page at its own size. Nothing is uploaded.
  *
  * Composition root only — the pipeline lives in
  * `features/auto-crop/auto-crop-scan.js`, detection in
@@ -145,7 +145,7 @@ async function handleFiles(files) {
     const blobUrl = setLocalPdfBlob(new Blob([bytes], { type: "application/pdf" }));
     const sourceName = pdfs.length ? pdfs[0].name : images[0].name;
     const downloadName =
-      `${safeFilename(String(sourceName || "").replace(/\.[^.]+$/, ""), "auto_crop")}_a4.pdf`;
+      `${safeFilename(String(sourceName || "").replace(/\.[^.]+$/, ""), "auto_crop")}_cropped.pdf`;
 
     setDownloadAllHandler($("btnDownloadAll"), () => downloadUrl(blobUrl, downloadName));
     clearResultsGrid();

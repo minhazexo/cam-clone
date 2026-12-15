@@ -133,18 +133,17 @@ export const A4_CONTENT_MARGIN_RATIO = 0.05;
  * Auto Crop page (`/auto-crop`).
  *
  * Crops the blank paper around a page's real content (detected in
- * `public/static/js/workers/crop-detect.js`, inside the scan worker) and
- * re-lays the content out on a uniform A4 page with a margin, so pages keep
- * their content size instead of being stretched to the sheet.
+ * `public/static/js/workers/crop-detect.js`, inside the scan worker). The
+ * output page is the crop itself: its page box equals the detected content
+ * rectangle, so no A4 sheet and no blank margin are added.
  */
 export const AUTO_CROP = {
-  /** Margin around the content on the A4 sheet (matches `a4-margin`). */
-  marginRatio: A4_CONTENT_MARGIN_RATIO,
   /** 300-DPI crop measurement; source PDF pixels are embedded separately without re-encoding. */
   profile: {
     ...PDF_PROFILES.full,
     name: "autoCrop",
-    pageMode: "a4-margin",
+    // `source`: one page per cropped image at the image's own pixel size.
+    pageMode: "source",
     // 300 DPI keeps fallback raster pages at print quality. Original PDF pages
     // are embedded from their source streams and are not limited by this render.
     renderDpi: 300,
