@@ -40,7 +40,7 @@
     "pdfjs-dist": "3.11.174"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.11",
     "@types/bun": "latest"
   },
   "engines": {
