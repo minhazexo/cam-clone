@@ -379,6 +379,46 @@ describe("detectContentBox", () => {
     expect([box.x, box.y, box.width, box.height]).toEqual([42, 70, 459, 621]);
   });
 
+  test("removes partial inset coils on either side and keeps nearby handwriting", () => {
+    for (const x of [32, 730]) {
+      const pixels = blankPage(800, 1100);
+      // Only the top half has visible loops. Some extend past the old 6.5% limit.
+      for (let y = 24; y < 520; y += 30) {
+        fillRect(pixels, 800, x, y, x + 37, y + 11, 12, 12, 12);
+      }
+      fillRect(pixels, 800, x + 16, 24, x + 17, 531, 35, 35, 35);
+      fillRect(pixels, 800, 101, 120, 699, 979, 25, 25, 25);
+      const box = detectContentBox(pixels, 800, 1100, { allowDistantRegions: true });
+      expect([box.x, box.y, box.width, box.height]).toEqual([101, 120, 599, 860]);
+    }
+  });
+
+  test("keeps an inset vertical diagram axis without a repeated binding pattern", () => {
+    const pixels = blankPage(800, 1100);
+    fillRect(pixels, 800, 110, 100, 670, 900, 20, 20, 20);
+    fillRect(pixels, 800, 730, 100, 736, 900, 20, 20, 20);
+    const box = detectContentBox(pixels, 800, 1100, { allowDistantRegions: true });
+    expect(box.x + box.width).toBe(737);
+  });
+
+  test("filters an isolated raster badge and streak but protects a real footer", () => {
+    const pixels = blankPage(800, 1100);
+    for (let y = 80; y <= 880; y += 40) {
+      fillRect(pixels, 800, 112, y, 680, y + 8, 25, 25, 25);
+    }
+    fillRect(pixels, 800, 29, 450, 32, 710, 45, 45, 45);
+    fillRect(pixels, 800, 650, 1040, 679, 1064, 0, 0, 0);
+    fillRect(pixels, 800, 656, 1047, 673, 1056, 255, 255, 255);
+    fillRect(pixels, 800, 650, 1065, 679, 1069, 150, 150, 150);
+    fillRect(pixels, 800, 685, 1050, 770, 1059, 20, 20, 20);
+    const options = { allowDistantRegions: true };
+    const box = detectContentBox(pixels, 800, 1100, options);
+    expect([box.x, box.y, box.width, box.height]).toEqual([112, 80, 569, 809]);
+    fillRect(pixels, 800, 104, 1045, 200, 1060, 40, 40, 40);
+    const withFooter = detectContentBox(pixels, 800, 1100, options);
+    expect(withFooter.y + withFooter.height).toBeGreaterThanOrEqual(1061);
+  });
+
   test("rejects an undersized pixel buffer", () => {
     expect(() => detectContentBox(new Uint8Array(16), 10, 10))
       .toThrow(/expected 400 bytes/);

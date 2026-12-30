@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved Auto Crop
 
+- Detect partially visible spiral bindings on either edge by their spacing
+  and a gap before the writing. On bright scans with a raster scanner badge,
+  exclude the detached badge and measure individual strokes to separate
+  margin notes from scanner streaks and corner debris.
+
 - Fit pages to ink on all four sides without adding padding. Follow thin
   strokes into neighboring cells and retain short lines on sparse pages.
 - Detect connected spiral loops and printed notebook guides. Ignore an isolated

@@ -197,17 +197,23 @@
     return { left: left + Math.ceil(width * 0.008), top: top + Math.ceil(height * 0.006) };
   }
 
-  // A spiral can be one connected component when a shadow joins its loops.
-  // Look for a dense strip with repeated dark/light transitions across the
-  // page height before building the component grid. A solid rule cannot pass.
+  // A partly exposed coil may sit beyond the usual edge band. Only extend
+  // the search when adjacent columns show the same repeated spacing and
+  // there is a quiet gutter before the body. Keep isolated text and rules.
   function spiralInset(rgba, width, height, right) {
-    var limit = Math.floor(width * 0.065);
-    var end = 0;
-    var hits = 0;
-    for (var offset = 0; offset < limit; offset++) {
-      var x = right ? width - 1 - offset : offset;
-      var dark = 0, starts = 0, first = height, last = 0;
-      var previous = false;
+    var limit = Math.floor(width * 0.12);
+    var step = Math.max(1, Math.round(width / 900));
+    var minGap = Math.max(4, Math.floor(height * 0.009));
+    var maxGap = Math.ceil(height * 0.07);
+    var bins = new Int32Array(Math.ceil(maxGap / minGap * 4) + 2);
+    var end = 0, count = 0, period = 0, quiet = 0;
+    // Keep the irregular, full-height coil fallback in the same pass.
+    var narrow = Math.floor(width * 0.065), hits = 0, inner = 0;
+    for (var off = 0; off < limit; off += step) {
+      var x = right ? width - 1 - off : off;
+      var last = -height, dark = 0, previous = false;
+      var starts = 0, first = height, finalStart = 0;
+      bins.fill(0);
       for (var y = 0; y < height; y++) {
         var i = (y * width + x) * 4;
         var ink = luma(rgba[i], rgba[i + 1], rgba[i + 2]) < 135;
@@ -216,19 +222,165 @@
           if (!previous) {
             starts++;
             first = Math.min(first, y);
+            finalStart = y;
+          }
+          if (!previous && y - last >= minGap) {
+            var gap = y - last;
+            if (gap <= maxGap) bins[Math.round(gap * 4 / minGap)]++;
             last = y;
           }
         }
         previous = ink;
       }
-      if (dark > height * 0.12 && starts >= 14 && last - first > height * 0.55) {
-        hits++;
-        end = offset + 1;
+      if (off < narrow && dark > height * 0.12 && starts >= 14 && finalStart - first > height * 0.55) {
+        hits += step;
+        inner = off + step;
+      }
+      var peak = 0, best = 0;
+      for (var k = 4; k < bins.length - 1; k++) {
+        var support = bins[k - 1] + bins[k] + bins[k + 1];
+        if (support > best) { best = support; peak = k; }
+      }
+      if (dark > height * 0.105 && best >= 9 && (!period || Math.abs(peak - period) <= 2)) {
+        if (!period) period = peak;
+        end = off + step;
+        count++;
+      }
+      quiet = dark < height * 0.018 ? quiet + step : 0;
+      if (quiet >= width * 0.008 && end) {
+        if (count * step >= width * 0.005 && end < width * 0.10) return off;
+        count = end = period = 0;
       }
     }
-    // Require a narrow strip with a clear inner boundary.
-    return hits >= Math.max(3, width * 0.005) && end < limit
-      ? end + Math.ceil(width * 0.006) : 0;
+    return hits >= Math.max(3, width * 0.005) && inner < narrow
+      ? inner + Math.ceil(width * 0.006) : 0;
+  }
+
+  // Raster-only scans have no PDF text label. Recognize an isolated scanner
+  // badge by its two-tone square, white lettering, and shorter wordmark.
+  // Nothing else may occupy the strip, including a left-hand page number.
+  function badgeTop(rgba, width, height, band) {
+    if (height < 400 || width < 300) return height;
+    var start = Math.floor(height * 0.92);
+    var stop = height - Math.max(2, Math.round(band * 0.65));
+    var bottom = -1, top = -1, left = width, right = 0;
+    for (var y = stop - 1; y >= start; y--) {
+      var found = false;
+      for (var x = band; x < width - band; x++) {
+        var i = (y * width + x) * 4;
+        if (luma(rgba[i], rgba[i + 1], rgba[i + 2]) >= 190) continue;
+        found = true;
+        if (x < width * 0.70) return height;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+      }
+      if (found) {
+        if (bottom < 0) bottom = y;
+        top = y;
+      }
+      if (top >= 0 && top - y > height * 0.008) break;
+    }
+    var size = bottom - top + 1;
+    var ratio = (right - left + 1) / size;
+    if (top < 0 || top - y < height * 0.008 || size < width * 0.02 ||
+        size > width * 0.065 || ratio < 3.4 || ratio > 5.5) return height;
+    var black = 0, white = 0, gray = 0, letters = 0;
+    for (y = 0; y < size; y++) {
+      for (x = 0; x <= right - left; x++) {
+        i = ((top + y) * width + left + x) * 4;
+        var tone = luma(rgba[i], rgba[i + 1], rgba[i + 2]);
+        if (x >= size) {
+          if (tone < 140) letters++;
+        } else if (y >= size * 0.86) {
+          if (tone > 65 && tone < 210) gray++;
+        } else if (tone < 80) black++;
+        else if (tone > 220) white++;
+      }
+    }
+    var area = size * size;
+    return black > area * 0.45 && white > area * 0.10 &&
+      gray > area * 0.06 && letters > area * 0.10 ? top - Math.ceil(height * 0.004) : height;
+  }
+
+  // On high-key scans with a baked-in scanner badge, tiny JPEG flecks,
+  // narrow scanner streaks and dark corner wedges can anchor a whole margin.
+  // Measure actual connected ink here, including faint annotations that
+  // fail the coarse cell density gate. Never edit the source image.
+  function scanBounds(mask, rgba, width, height, bottom, left, right) {
+    var scale = Math.min(width, height);
+    var minMass = Math.max(6, Math.round(scale * scale * 0.000012));
+    var queue = new Int32Array(Math.min(width * height, 131072));
+    var x0 = width, y0 = height, x1 = 0, y1 = 0;
+    var count = 0;
+    for (var y = 1; y < bottom; y++) {
+      for (var x = left; x < width - right; x++) {
+        var start = y * width + x;
+        if (mask[start] !== 1) continue;
+        var head = 0, tail = 1;
+        var l = x, r = x, t = y, b = y;
+        queue[0] = start;
+        mask[start] = 2;
+        var mass = 0, core = 0;
+        while (head < tail) {
+          var at = queue[head++], px = at % width, py = Math.floor(at / width);
+          var i = at * 4;
+          var gray = luma(rgba[i], rgba[i + 1], rgba[i + 2]);
+          if (gray < 205) mass++;
+          if (gray < 155) core++;
+          l = Math.min(l, px); r = Math.max(r, px);
+          t = Math.min(t, py); b = Math.max(b, py);
+          for (var dy = -1; dy <= 1; dy++) {
+            var base = at + dy * width;
+            for (var k = base - 1; k <= base + 1; k++) {
+              if (mask[k] !== 1) continue;
+              if (tail === queue.length) return null;
+              mask[k] = 2;
+              queue[tail++] = k;
+            }
+          }
+        }
+        // Keep small but coherent marks as candidates near the final box.
+        if (mass >= Math.max(4, minMass * 0.32)) {
+          for (var member = 0; member < tail; member++) mask[queue[member]] = 3;
+        }
+        if (mass < minMass) continue;
+        // Interpolation can merge faint scanner dust into a single blob.
+        if (mass < minMass * 1.5 && (core < minMass * 0.45 || t > height * 0.92)) continue;
+        var side = r < width * 0.055 || l > width * 0.945;
+        var corner = t > height * 0.91 || b < height * 0.045;
+        var streak = r - l < width * 0.014 && b - t > height * 0.10;
+        var outerFragment = (r < width * 0.032 || l > width * 0.968) &&
+          r - l < width * 0.012 && (t > height * 0.80 || b < height * 0.20);
+        var cornerDust = (r < width * 0.08 || l > width * 0.92) &&
+          corner && mass < minMass * 2;
+        if (cornerDust || (side && (corner || streak || outerFragment))) continue;
+        x0 = Math.min(x0, l); x1 = Math.max(x1, r);
+        y0 = Math.min(y0, t); y1 = Math.max(y1, b);
+        count++;
+      }
+    }
+    if (count < 10 || x1 - x0 <= width * 0.35 || y1 - y0 <= height * 0.35) return null;
+
+    // Recover nearby punctuation and fine stroke ends without padding.
+    // Fix the search window before expanding so dust cannot chain outward.
+    var reach = Math.ceil(scale * 0.006);
+    var minX = Math.max(left, x0 - reach), maxX = Math.min(width - right - 1, x1 + reach);
+    var minY = Math.max(1, y0 - reach), maxY = Math.min(bottom - 1, y1 + reach);
+    for (y = minY; y <= maxY; y++) {
+      for (x = minX; x <= maxX; x++) {
+        if (y >= y0 && y <= y1 && x >= x0 && x <= x1) {
+          x = x1;
+          continue;
+        }
+        at = y * width + x;
+        if (mask[at] !== 3) continue;
+        i = at * 4;
+        if (luma(rgba[i], rgba[i + 1], rgba[i + 2]) >= 205) continue;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+        y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+    }
+    return [x0, y0, x1, y1];
   }
 
   /**
@@ -291,6 +443,7 @@
     // notebook rules repeat at an approximately constant vertical spacing.
     var bandCols = band;
     var bandRows = band;
+    var footer = badgeTop(rgba, width, height, band);
     var guides = notebookGuides(rgba, width, height);
     var leftInset = Math.max(band, spiralInset(rgba, width, height, false));
     var rightInset = Math.max(band, spiralInset(rgba, width, height, true));
@@ -301,7 +454,7 @@
     var ruleMargins = new Uint8Array(height);
     var margin = Math.round(width * opts.ruleMarginRatio);
     var columnInkCounts = new Int32Array(width);
-    for (y = bandRows; y < height - bandRows; y++) {
+    for (y = bandRows; y < Math.min(footer, height - bandRows); y++) {
       var rowBaseRules = y * width * 4;
       for (x = leftInset; x < width - rightInset; x++) {
         var tone = paper[Math.floor(y / side) * cols + Math.floor(x / side)];
@@ -785,6 +938,17 @@
     while (rx1 < Math.min(width - rightInset - 1, endX + cell) && columnHasInk(rx1 + 1)) rx1++;
     while (ry0 > Math.max(band, startY - cell) && rowHasInk(ry0 - 1)) ry0--;
     while (ry1 < Math.min(height - band - 1, endY + cell) && rowHasInk(ry1 + 1)) ry1++;
+
+    if (footer < height && background >= 245 && !guides) {
+      var bounds = scanBounds(mask, rgba, width, height, footer, leftInset, rightInset);
+      if (bounds) {
+        // The old grid-based estimate can mistake faint margin notes
+        // for rings. The pixel pass already excluded the measured coils.
+        bindingCropLimits.minX = bindingCropLimits.maxX = null;
+        rx0 = bounds[0]; ry0 = bounds[1];
+        rx1 = bounds[2]; ry1 = bounds[3];
+      }
+    }
 
     // Ink reaches the ignored band on every side: the page is already
     // full-bleed (ink covers the whole sheet), so nothing can be cut.
