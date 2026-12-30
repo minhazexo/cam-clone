@@ -2,7 +2,7 @@
  *
  * Finds the tight rectangle around the real content of a page (text, photos,
  * tables, coloured stamps) so the blank paper around it can be cropped away
- * and the content re-laid-out on an A4 sheet.
+ * while preserving the native crop size.
  *
  * Pure JS, no OpenCV: the same file runs inside the scan worker
  * (`importScripts`) and in `tests/js/auto-crop.test.js` under bun.
@@ -20,8 +20,8 @@
  * sheet is not merged. Tiny isolated components are treated as noise.
  *
  * Rules:
- *  - paper = 75th percentile luma across the page, so ordinary grey scans
- *    are not assumed to be pure white;
+ *  - paper = 75th percentile luma across the page, plus local estimates
+ *    for faint ink and uneven illumination;
  *  - ink = clearly darker than the paper, or saturated colour (keeps photos
  *    and coloured ink that barely differ in brightness);
  *  - the outer `edgeBandRatio` band is ignored: that is the frame an earlier
@@ -52,6 +52,10 @@
   var DEFAULTS = {
     /** A pixel this much darker than the paper counts as content. */
     inkDelta: 60,
+    /** Local contrast required for pencil and faded print. */
+    localInkDelta: 26,
+    /** Tile side as a share of the shorter image dimension. */
+    paperTileRatio: 0.04,
     /** Saturation (max - min channel) that marks coloured content. */
     satThreshold: 40,
     /** Outer band ignored as the previous scan's frame (share of short side). */
@@ -71,6 +75,8 @@
 
     /** A row this dense across the page may be a notebook ruling line. */
     ruleRowCoverageRatio: 0.58,
+    /** Rules must reach both outer margins to distinguish inset print. */
+    ruleMarginRatio: 0.15,
     /** Repeated ruled rows needed before suppressing them for crop geometry. */
     ruleRowMinCount: 6,
     /** Repeated rules must span this much of the page height. */
@@ -129,6 +135,44 @@
     return (r * 77 + g * 150 + b * 29) >> 8;
   }
 
+  // Measure the bright end of each tile, then borrow paper from adjacent
+  // tiles so a solid stamp or a thick stroke cannot set its own threshold.
+  // Reuse one histogram even for long receipts.
+  function paperMap(rgba, width, height, side, cols, rows, hist) {
+    var tones = new Uint8Array(cols * rows);
+    var local = new Int32Array(256);
+    for (var ty = 0; ty < rows; ty++) {
+      for (var tx = 0; tx < cols; tx++) {
+        local.fill(0);
+        var right = Math.min(width, (tx + 1) * side);
+        var bottom = Math.min(height, (ty + 1) * side);
+        for (var y = ty * side; y < bottom; y++) {
+          for (var x = tx * side; x < right; x++) {
+            var i = (y * width + x) * 4;
+            var g = luma(rgba[i], rgba[i + 1], rgba[i + 2]);
+            local[g]++;
+            hist[g]++;
+          }
+        }
+        var area = (right - tx * side) * (bottom - ty * side);
+        tones[ty * cols + tx] = percentile(local, area, 0.90);
+      }
+    }
+    var paper = new Uint8Array(tones.length);
+    for (var row = 0; row < rows; row++) {
+      for (var col = 0; col < cols; col++) {
+        var brightest = 0;
+        for (var dy = Math.max(0, row - 1); dy <= Math.min(rows - 1, row + 1); dy++) {
+          for (var dx = Math.max(0, col - 1); dx <= Math.min(cols - 1, col + 1); dx++) {
+            brightest = Math.max(brightest, tones[dy * cols + dx]);
+          }
+        }
+        paper[row * cols + col] = brightest;
+      }
+    }
+    return paper;
+  }
+
   /**
    * Detect the content box of one page.
    *
@@ -160,25 +204,25 @@
     var hist = new Int32Array(256);
     var x, y, i;
     var band = Math.max(2, Math.round(Math.min(width, height) * opts.edgeBandRatio));
-    for (y = 0; y < height; y++) {
-      var rowBase0 = y * width * 4;
-      for (x = 0; x < width; x++) {
-        i = rowBase0 + x * 4;
-        hist[luma(rgba[i], rgba[i + 1], rgba[i + 2])]++;
-      }
-    }
+    var side = Math.max(12, Math.round(Math.min(width, height) * opts.paperTileRatio));
+    var cols = Math.ceil(width / side);
+    var paper = paperMap(rgba, width, height, side, cols, Math.ceil(height / side), hist);
     var background = percentile(hist, width * height, 0.75);
     var threshold = Math.max(40, Math.min(240, background - opts.inkDelta));
     var satMin = opts.satThreshold;
-    var satLimit = background - 4;
+    // Keep explicit inkDelta overrides calibrated to the global estimate.
+    var adaptive = !options || options.inkDelta === undefined;
+    var mask = new Uint8Array(width * height);
 
-    function isInk(i) {
+    function isInk(i, tone) {
       var r = rgba[i];
       var gg = rgba[i + 1];
       var b = rgba[i + 2];
       var g = (r * 77 + gg * 150 + b * 29) >> 8;
-      if (g <= threshold) return true;
-      if (g > satLimit) return false;
+      // Dark tiles may be filled artwork. Preserve the global test there.
+      var cutoff = adaptive && tone >= 110 ? tone - opts.localInkDelta : threshold;
+      if (g <= cutoff) return true;
+      if (g > (adaptive ? tone : background) - 4) return false;
       var mx = r > gg ? (r > b ? r : b) : (gg > b ? gg : b);
       var mn = r < gg ? (r < b ? r : b) : (gg < b ? gg : b);
       return mx - mn >= satMin;
@@ -192,11 +236,17 @@
     var usableWidth = Math.max(1, width - bandCols * 2);
     var usableHeight = Math.max(1, height - bandRows * 2);
     var rowInkCounts = new Int32Array(height);
+    var ruleMargins = new Uint8Array(height);
+    var margin = Math.round(width * opts.ruleMarginRatio);
     var columnInkCounts = new Int32Array(width);
     for (y = bandRows; y < height - bandRows; y++) {
       var rowBaseRules = y * width * 4;
       for (x = bandCols; x < width - bandCols; x++) {
-        if (!isInk(rowBaseRules + x * 4)) continue;
+        var tone = paper[Math.floor(y / side) * cols + Math.floor(x / side)];
+        if (!isInk(rowBaseRules + x * 4, tone)) continue;
+        mask[y * width + x] = 1;
+        if (x < margin) ruleMargins[y] |= 1;
+        if (x >= width - margin) ruleMargins[y] |= 2;
         rowInkCounts[y]++;
         columnInkCounts[x]++;
       }
@@ -206,7 +256,7 @@
     var ruleRuns = [];
     var ruleStart = -1;
     for (y = bandRows; y < height - bandRows; y++) {
-      if (rowInkCounts[y] >= usableWidth * opts.ruleRowCoverageRatio) {
+      if (ruleMargins[y] === 3 && rowInkCounts[y] >= usableWidth * opts.ruleRowCoverageRatio) {
         if (ruleStart < 0) ruleStart = y;
       } else if (ruleStart >= 0) {
         ruleRuns.push({
@@ -257,10 +307,10 @@
       var longestLength = 0;
       for (y = bandRows; y < height - bandRows; y++) {
         var verticalFound = false;
-        var verticalBase = y * width * 4;
+        var verticalBase = y * width;
         for (x = Math.max(bandCols, columnRun.start - 1);
           x <= Math.min(width - bandCols - 1, columnRun.end + 1); x++) {
-          if (isInk(verticalBase + x * 4)) {
+          if (mask[verticalBase + x]) {
             verticalFound = true;
             break;
           }
@@ -357,11 +407,11 @@
     for (y = bandRows; y < height - bandRows; y++) {
       if (ruledRows[y]) continue;
       var gy = (y / cell) | 0;
-      var rowBase = y * width * 4;
+      var rowBase = y * width;
       for (x = bandCols; x < width - bandCols; x++) {
         var ci = gy * gw + ((x / cell) | 0);
         cellArea[ci]++;
-        if (isInk(rowBase + x * 4)) cellInk[ci]++;
+        if (mask[rowBase + x]) cellInk[ci]++;
       }
     }
     var grid = new Uint8Array(gw * gh);
@@ -587,10 +637,10 @@
     var endY = Math.min(height - 1, (gy1 + 1) * cell - 1);
     for (y = startY; y <= endY; y++) {
       if (y < bandRows || y >= height - bandRows || ruledRows[y]) continue;
-      var rowBase2 = y * width * 4;
+      var rowBase2 = y * width;
       for (x = startX; x <= endX; x++) {
         if (x < bandCols || x >= width - bandCols) continue;
-        if (!isInk(rowBase2 + x * 4)) continue;
+        if (!mask[rowBase2 + x]) continue;
         found = true;
         if (x < rx0) rx0 = x;
         if (x > rx1) rx1 = x;
@@ -631,10 +681,13 @@
 
     var padX = Math.max(2, Math.round(width * opts.padRatio));
     var padY = Math.max(2, Math.round(height * opts.padRatio));
-    var x0 = Math.max(0, rx0 - padX);
-    var y0 = Math.max(0, ry0 - padY);
-    var x1 = Math.min(width - 1, rx1 + padX);
-    var y1 = Math.min(height - 1, ry1 + padY);
+    // If content enters the excluded frame band, its true edge is unknown.
+    // Keep that side intact unless a confirmed binding sets a stricter limit.
+    var x0 = rx0 <= band && bindingCropLimits.minX === null ? 0 : Math.max(0, rx0 - padX);
+    var y0 = ry0 <= band ? 0 : Math.max(0, ry0 - padY);
+    var x1 = rx1 >= width - 1 - band && bindingCropLimits.maxX === null
+      ? width - 1 : Math.min(width - 1, rx1 + padX);
+    var y1 = ry1 >= height - 1 - band ? height - 1 : Math.min(height - 1, ry1 + padY);
     var outW = x1 - x0 + 1;
     var outH = y1 - y0 + 1;
     var cropped = outW < width || outH < height;

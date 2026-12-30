@@ -301,6 +301,47 @@ describe("detectContentBox", () => {
     expect(box.width).toBeLessThan(width);
   });
 
+  test("finds faint strokes across a shadow gradient without keeping the shadow", () => {
+    const width = 600;
+    const height = 800;
+    const pixels = blankPage(width, height);
+    for (let x = 0; x < width; x++) {
+      const paper = 150 + Math.floor(100 * x / width);
+      fillRect(pixels, width, x, 0, x, height - 1, paper, paper, paper);
+      if (x < 120 || x >= 480) continue;
+      for (let y = 140; y <= 640; y += 25) {
+        const ink = paper - 35;
+        fillRect(pixels, width, x, y, x, y + 2, ink, ink, ink);
+      }
+    }
+    const before = pixels.slice();
+    const box = detectContentBox(pixels, width, height);
+    expect([box.x, box.y, box.width, box.height]).toEqual([117, 136, 366, 511]);
+    expect(pixels).toEqual(before);
+  });
+
+  test("keeps a faint PDF footer below dark text and rejects background grain", () => {
+    const width = 400;
+    const height = 500;
+    const pixels = blankPage(width, height);
+    for (let i = 0; i < pixels.length; i += 4) {
+      pixels.fill(235 + ((i * 7) % 17), i, i + 3);
+    }
+    fillRect(pixels, width, 100, 80, 299, 300, 25, 25, 25);
+    fillRect(pixels, width, 165, 450, 234, 453, 211, 211, 211);
+    const box = detectContentBox(pixels, width, height, { allowDistantRegions: true });
+    expect(box.y + box.height).toBe(457);
+    expect(box.x).toBe(98);
+  });
+
+  test("keeps the entire edge when a diagram extends into the frame band", () => {
+    const pixels = blankPage(600, 800);
+    fillRect(pixels, 600, 0, 150, 400, 500, 30, 30, 30);
+    const box = detectContentBox(pixels, 600, 800);
+    expect(box.x).toBe(0);
+    expect(box.width).toBe(404);
+  });
+
   test("rejects an undersized pixel buffer", () => {
     expect(() => detectContentBox(new Uint8Array(16), 10, 10))
       .toThrow(/expected 400 bytes/);

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Improved Auto Crop
+
+- Measure paper brightness locally to retain faint writing under uneven light.
+- Keep inset rows of print and diagrams that extend into the outer frame band.
+- Copy retained RGBA rows directly when whitening is off, avoiding a full-page
+  RGB conversion. PDF export continues to use the original page objects.
+
 ### Fixed — Booklet no longer changes page quality
 
 - Booklet 9-up no longer crops or trims a page before placing it. Each page is

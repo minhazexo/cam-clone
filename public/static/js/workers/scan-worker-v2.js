@@ -355,13 +355,13 @@ function rgbOfRgba(bytes, w, h) {
   return rgb;
 }
 
-/** Copy one detected box out of an RGB buffer. */
-function cropRgb(rgb, w, box) {
-  var cw = box.width, ch = box.height;
-  var out = new Uint8Array(cw * ch * 3);
-  for (var y = 0; y < ch; y++) {
-    var src = ((box.y + y) * w + box.x) * 3;
-    out.set(rgb.subarray(src, src + cw * 3), y * cw * 3);
+/** Copy only retained rows. Ordinary crops need no full-page RGB conversion. */
+function cropPixels(pixels, w, box, channels) {
+  var stride = box.width * channels;
+  var out = new Uint8Array(stride * box.height);
+  for (var y = 0; y < box.height; y++) {
+    var src = ((box.y + y) * w + box.x) * channels;
+    out.set(pixels.subarray(src, src + stride), y * stride);
   }
   return out;
 }
@@ -391,28 +391,24 @@ function cropPage(rgba, w, h, clean, cropOptions) {
   if (bytes.length !== w * h * 4) {
     throw new Error('cropPage: expected ' + (w * h * 4) + ' bytes, got ' + bytes.length);
   }
-  var rgb = rgbOfRgba(bytes, w, h);
-
-  // The pure-JS detector suppresses only verified repeated notebook-rule rows
-  // while calculating the crop box. It does not alter the source RGB pixels,
-  // so handwritten strokes, graph axes and table borders stay intact.
   var box = CROP().detectContentBox(bytes, w, h, cropOptions);
-
+  var data;
   if (clean) {
-    var srcMat = cv.matFromArray(h, w, cv.CV_8UC3, rgb);
+    // Flatten at original dimensions so the filter keeps its page context.
+    var srcMat = cv.matFromArray(h, w, cv.CV_8UC3, rgbOfRgba(bytes, w, h));
     var flat = null;
     try {
       flat = flattenPaper(srcMat);
-      rgb = new Uint8Array(flat.data);
+      data = rgbaOfRgb(cropPixels(flat.data, w, box, 3), box.width, box.height);
     } finally {
       srcMat.delete();
       if (flat) flat.delete();
     }
+  } else {
+    data = cropPixels(bytes, w, box, 4);
   }
-
-  var cropped = cropRgb(rgb, w, box);
   return {
-    data: rgbaOfRgb(cropped, box.width, box.height),
+    data: data,
     width: box.width,
     height: box.height,
     cropBox: { x: box.x, y: box.y, width: box.width, height: box.height },

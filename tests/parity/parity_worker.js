@@ -70,9 +70,38 @@ function main() {
   });
 }
 
+// Verify both Auto Crop paths against the same rectangle. Whitening should
+// change the paper only after geometry has been measured.
+function checkCrop(worker) {
+  const assert = require('node:assert/strict');
+  globalThis.RScanCropDetect = require('../../public/static/js/workers/crop-detect.js');
+  const w = 400, h = 500;
+  const input = new Uint8Array(w * h * 4).fill(255);
+  for (let y = 100; y < 400; y++) {
+    for (let x = 90; x < 310; x++) {
+      input.set([x % 100, y % 100, 40, 255], (y * w + x) * 4);
+    }
+  }
+  const original = input.slice();
+  const raw = worker.cropPage(input, w, h, false);
+  const clean = worker.cropPage(input, w, h, true);
+  assert.deepEqual(raw.cropBox, {x: 88, y: 97, width: 224, height: 306});
+  assert.deepEqual(clean.cropBox, raw.cropBox);
+  assert.deepEqual(input, original);
+  assert.equal(clean.data.length, raw.width * raw.height * 4);
+  assert.ok(clean.data.some((value, i) => value !== raw.data[i]));
+  const stride = raw.width * 4;
+  for (let y = 0; y < raw.height; y++) {
+    const offset = ((y + raw.cropBox.y) * w + raw.cropBox.x) * 4;
+    assert.deepEqual(raw.data.slice(y * stride, (y + 1) * stride), input.slice(offset, offset + stride));
+  }
+  console.log('Auto Crop: raw pixels and whitening geometry PASS');
+}
+
 function runAll(cv) {
   globalThis.cv = cv;
   const worker = require(WORKER_ABS);
+  checkCrop(worker);
 
   let failures = 0;
   for (const name of ['tilt_ruled', 'tilt_plain']) {
