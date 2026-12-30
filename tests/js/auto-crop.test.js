@@ -12,7 +12,7 @@ import { describe, expect, test } from "bun:test";
 
 import { AUTO_CROP } from "../../public/static/js/core/constants.js";
 import cropDetect from "../../public/static/js/workers/crop-detect.js";
-import { viewportCropToPdfBounds } from "../../public/static/js/features/auto-crop/auto-crop-scan.js";
+import { excludeScannerFooter, viewportCropToPdfBounds } from "../../public/static/js/features/auto-crop/auto-crop-scan.js";
 
 const { detectContentBox } = cropDetect;
 
@@ -43,7 +43,7 @@ function fillRect(pixels, width, x0, y0, x1, y1, r, g, b) {
 }
 
 describe("detectContentBox", () => {
-  test("crops to the content block with a small padding", () => {
+  test("crops to the content block without padding", () => {
     const width = 400;
     const height = 500;
     const pixels = blankPage(width, height);
@@ -52,7 +52,7 @@ describe("detectContentBox", () => {
     const box = detectContentBox(pixels, width, height);
 
     expect(box.cropped).toBe(true);
-    // Content is padded by ~0.5% of each side, so the box is a little larger.
+    expect([box.x, box.y, box.width, box.height]).toEqual([80, 120, 240, 260]);
     expect(box.x).toBeLessThanOrEqual(80);
     expect(box.y).toBeLessThanOrEqual(120);
     expect(box.x + box.width).toBeGreaterThanOrEqual(320);
@@ -264,6 +264,13 @@ describe("detectContentBox", () => {
     expect(box.y + box.height).toBeLessThanOrEqual(360);
   });
 
+  test("crops a short line smaller than one percent of the page", () => {
+    const pixels = blankPage(600, 800);
+    fillRect(pixels, 600, 200, 300, 399, 311, 20, 20, 20);
+    const box = detectContentBox(pixels, 600, 800);
+    expect([box.x, box.y, box.width, box.height]).toEqual([200, 300, 200, 12]);
+  });
+
   test("does not crop a page that only holds a tiny speck", () => {
     const width = 400;
     const height = 500;
@@ -316,7 +323,7 @@ describe("detectContentBox", () => {
     }
     const before = pixels.slice();
     const box = detectContentBox(pixels, width, height);
-    expect([box.x, box.y, box.width, box.height]).toEqual([117, 136, 366, 511]);
+    expect([box.x, box.y, box.width, box.height]).toEqual([120, 140, 360, 503]);
     expect(pixels).toEqual(before);
   });
 
@@ -330,8 +337,8 @@ describe("detectContentBox", () => {
     fillRect(pixels, width, 100, 80, 299, 300, 25, 25, 25);
     fillRect(pixels, width, 165, 450, 234, 453, 211, 211, 211);
     const box = detectContentBox(pixels, width, height, { allowDistantRegions: true });
-    expect(box.y + box.height).toBe(457);
-    expect(box.x).toBe(98);
+    expect(box.y + box.height).toBe(454);
+    expect(box.x).toBe(100);
   });
 
   test("keeps the entire edge when a diagram extends into the frame band", () => {
@@ -339,12 +346,65 @@ describe("detectContentBox", () => {
     fillRect(pixels, 600, 0, 150, 400, 500, 30, 30, 30);
     const box = detectContentBox(pixels, 600, 800);
     expect(box.x).toBe(0);
-    expect(box.width).toBe(404);
+    expect(box.width).toBe(401);
+  });
+
+  test("follows strokes partway into the frame band on opposing edges", () => {
+    const pixels = blankPage(600, 800);
+    fillRect(pixels, 600, 4, 100, 596, 650, 10, 10, 10);
+    const box = detectContentBox(pixels, 600, 800);
+    expect([box.x, box.y, box.width, box.height]).toEqual([4, 100, 593, 551]);
+  });
+
+  test("ignores connected spiral loops on either side without losing inset notes", () => {
+    for (const x of [0, 580]) {
+      const pixels = blankPage(600, 800);
+      for (let y = 20; y < 770; y += 20) {
+        fillRect(pixels, 600, x, y, x + 19, y + 9, 20, 20, 20);
+      }
+      fillRect(pixels, 600, x + 10, 20, x + 11, 779, 20, 20, 20);
+      fillRect(pixels, 600, 90, 140, 500, 699, 10, 10, 10);
+      const box = detectContentBox(pixels, 600, 800, { allowDistantRegions: true });
+      expect([box.x, box.y, box.width, box.height]).toEqual([90, 140, 411, 560]);
+    }
+  });
+
+  test("retains dark writing above and across printed notebook rules", () => {
+    const pixels = blankPage(600, 800);
+    fillRect(pixels, 600, 60, 30, 63, 770, 130, 190, 225);
+    fillRect(pixels, 600, 0, 105, 599, 108, 130, 190, 225);
+    fillRect(pixels, 600, 42, 70, 225, 83, 35, 35, 35);
+    fillRect(pixels, 600, 80, 130, 500, 690, 20, 20, 20);
+    const box = detectContentBox(pixels, 600, 800, { allowDistantRegions: true });
+    expect([box.x, box.y, box.width, box.height]).toEqual([42, 70, 459, 621]);
   });
 
   test("rejects an undersized pixel buffer", () => {
     expect(() => detectContentBox(new Uint8Array(16), 10, 10))
       .toThrow(/expected 400 bytes/);
+  });
+});
+
+describe("scanner footer measurement", () => {
+  test("requires an isolated scanner label and preserves other footer content", async () => {
+    const data = new Uint8ClampedArray(400 * 32 * 4).fill(255);
+    const cleared = [];
+    const context = {
+      getImageData: () => ({ data }),
+      fillRect: (...rect) => cleared.push(rect),
+    };
+    const canvas = { width: 400, height: 500, getContext: () => context };
+    const viewport = { convertToViewportPoint: () => [350, 485] };
+    const item = { str: "Page 10", transform: [1, 0, 0, 1, 350, 15] };
+    const page = { getTextContent: async () => ({ items: [item] }) };
+    await excludeScannerFooter(page, canvas, viewport);
+    item.str = "CamScanner";
+    data[400 * 4 * 15] = 0;
+    await excludeScannerFooter(page, canvas, viewport);
+    expect(cleared).toHaveLength(0);
+    data.fill(255);
+    await excludeScannerFooter(page, canvas, viewport);
+    expect(cleared).toEqual([[328, 468, 72, 32]]);
   });
 });
 

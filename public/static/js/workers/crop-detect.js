@@ -36,9 +36,8 @@
  *    pixels are never modified by the detector;
  *  - the source RGBA pixels are read-only: ruling-line analysis never paints
  *    over handwriting, graph strokes or table borders;
- *  - the box is padded slightly so glyph edges are never clipped, and it is
- *    abandoned (full page returned) when it would cover less than 1% of the
- *    page, which is noise rather than content.
+ *  - the box follows the ink bounds with no added white margin and is
+ *    abandoned for tiny regions without evidence of a line of text.
  *
  * DUAL USE: worker (classic script, sets `self.RScanCropDetect`) and Node
  * (`module.exports = factory`). No browser-only API is used.
@@ -99,7 +98,7 @@
     /** A trim closer than this many cells keeps the untrimmed edge. */
     trimSnapCells: 1,
     /** Padding around the detected box (share of each dimension). */
-    padRatio: 0.005,
+    padRatio: 0,
     /** Below this share of the page the box is noise. */
     minAreaRatio: 0.01,
     /** Above this share of the page the content is already full-bleed. */
@@ -173,6 +172,65 @@
     return paper;
   }
 
+  // Printed notebook stationery has two intersecting pale blue rules. Require
+  // both, well outside the body, before treating blue print as background.
+  function notebookGuides(rgba, width, height) {
+    var cols = new Uint32Array(Math.floor(width * 0.18));
+    var rows = new Uint32Array(Math.floor(height * 0.21));
+    for (var y = 0; y < height; y += 2) {
+      var stop = y < rows.length ? width : cols.length;
+      for (var x = 0; x < stop; x += 2) {
+        var i = (y * width + x) * 4;
+        if (rgba[i + 2] < 140 || rgba[i + 2] - rgba[i] < 12) continue;
+        if (x < cols.length) cols[x] += 2;
+        if (y < rows.length) rows[y] += 2;
+      }
+    }
+    var left = 0, top = 0;
+    for (x = Math.floor(width * 0.05); x < cols.length; x++) {
+      if (cols[x] > height * 0.55) left = x;
+    }
+    for (y = Math.floor(height * 0.05); y < rows.length; y++) {
+      if (rows[y] > width * 0.55) top = y;
+    }
+    if (!left || !top) return null;
+    return { left: left + Math.ceil(width * 0.008), top: top + Math.ceil(height * 0.006) };
+  }
+
+  // A spiral can be one connected component when a shadow joins its loops.
+  // Look for a dense strip with repeated dark/light transitions across the
+  // page height before building the component grid. A solid rule cannot pass.
+  function spiralInset(rgba, width, height, right) {
+    var limit = Math.floor(width * 0.065);
+    var end = 0;
+    var hits = 0;
+    for (var offset = 0; offset < limit; offset++) {
+      var x = right ? width - 1 - offset : offset;
+      var dark = 0, starts = 0, first = height, last = 0;
+      var previous = false;
+      for (var y = 0; y < height; y++) {
+        var i = (y * width + x) * 4;
+        var ink = luma(rgba[i], rgba[i + 1], rgba[i + 2]) < 135;
+        if (ink) {
+          dark++;
+          if (!previous) {
+            starts++;
+            first = Math.min(first, y);
+            last = y;
+          }
+        }
+        previous = ink;
+      }
+      if (dark > height * 0.12 && starts >= 14 && last - first > height * 0.55) {
+        hits++;
+        end = offset + 1;
+      }
+    }
+    // Require a narrow strip with a clear inner boundary.
+    return hits >= Math.max(3, width * 0.005) && end < limit
+      ? end + Math.ceil(width * 0.006) : 0;
+  }
+
   /**
    * Detect the content box of one page.
    *
@@ -233,6 +291,10 @@
     // notebook rules repeat at an approximately constant vertical spacing.
     var bandCols = band;
     var bandRows = band;
+    var guides = notebookGuides(rgba, width, height);
+    var leftInset = Math.max(band, spiralInset(rgba, width, height, false));
+    var rightInset = Math.max(band, spiralInset(rgba, width, height, true));
+    var sampleOffset = Math.max(1, Math.round(width * 0.001));
     var usableWidth = Math.max(1, width - bandCols * 2);
     var usableHeight = Math.max(1, height - bandRows * 2);
     var rowInkCounts = new Int32Array(height);
@@ -241,9 +303,29 @@
     var columnInkCounts = new Int32Array(width);
     for (y = bandRows; y < height - bandRows; y++) {
       var rowBaseRules = y * width * 4;
-      for (x = bandCols; x < width - bandCols; x++) {
+      for (x = leftInset; x < width - rightInset; x++) {
         var tone = paper[Math.floor(y / side) * cols + Math.floor(x / side)];
-        if (!isInk(rowBaseRules + x * 4, tone)) continue;
+        var pixel = rowBaseRules + x * 4;
+        if (!isInk(pixel, tone)) continue;
+        if (guides && (x <= guides.left || y <= guides.top)) {
+          var blue = rgba[pixel + 2];
+          // Require stronger evidence inside the printed header and gutter.
+          // JPEG halos around the blue rules can be nearly neutral grey.
+          if (blue > 95 && blue - rgba[pixel] >= 8) continue;
+          if (x <= guides.left) {
+            // Distinguish dark print fragments from notes by the surrounding
+            // cyan ink. Use both axes to catch slightly skewed rules.
+            var cyan = 0;
+            for (var dy = -1; dy <= 1; dy++) {
+              for (var dx = -1; dx <= 1; dx++) {
+                var atPixel = pixel + (dy * width + dx) * sampleOffset * 4;
+                cyan += rgba[atPixel + 2] - rgba[atPixel];
+              }
+            }
+            if (cyan > 90) continue;
+          }
+          if (luma(rgba[pixel], rgba[pixel + 1], blue) > 155) continue;
+        }
         mask[y * width + x] = 1;
         if (x < margin) ruleMargins[y] |= 1;
         if (x >= width - margin) ruleMargins[y] |= 2;
@@ -397,6 +479,37 @@
       }
     }
 
+    // A narrow camera border can sit above the header or below the last
+    // line. Reject only isolated thin strips on recognized notebook pages.
+    if (guides) {
+      // The last scanned row can be a dark desk edge directly below
+      // handwriting. Ignore only the dense strip with empty paper below it.
+      var bottom = height - band - 1;
+      while (bottom > height * 0.89 && rowInkCounts[bottom] < width * 0.01) bottom--;
+      if (bottom > height * 0.89 && rowInkCounts[bottom] > width * 0.45) {
+        var strip = bottom;
+        while (strip > 0 && rowInkCounts[strip] > width * 0.1) strip--;
+        if (bottom - strip < height * 0.009) ruledRows.fill(1, strip + 1);
+      }
+      for (var direction = -1; direction <= 1; direction += 2) {
+        var outer = direction === 1 ? band : height - 1 - band;
+        var firstRow = -1;
+        var lastRow = -1;
+        for (var step = 0; step < height * 0.08; step++) {
+          var row = outer + step * direction;
+          if (rowInkCounts[row] > width * 0.005) {
+            if (firstRow < 0) firstRow = step;
+            lastRow = step;
+          }
+          if (lastRow >= 0 && step - lastRow > height * 0.009) break;
+        }
+        if (firstRow >= 0 && lastRow - firstRow < height * 0.006 &&
+            step - lastRow > height * 0.009) {
+          for (step = 0; step <= lastRow; step++) ruledRows[outer + step * direction] = 1;
+        }
+      }
+    }
+
     // Pass 2: ink cells on a coarse grid, excluding confirmed ruling rows.
     var cell = Math.max(6, Math.round(Math.min(width, height) * opts.cellRatio));
     var gw = Math.ceil(width / cell);
@@ -416,7 +529,9 @@
     }
     var grid = new Uint8Array(gw * gh);
     for (i = 0; i < grid.length; i++) {
-      if (cellArea[i] > 0 && cellInk[i] >= cellArea[i] * opts.cellInkRatio) grid[i] = 1;
+      var inGutter = guides && ((i % gw) + 1) * cell < guides.left;
+      var required = inGutter ? Math.max(0.20, opts.cellInkRatio) : opts.cellInkRatio;
+      if (cellArea[i] > 0 && cellInk[i] >= cellArea[i] * required) grid[i] = 1;
     }
 
     // Pass 3: find every connected ink region. The dominant region anchors
@@ -650,6 +765,27 @@
     }
     if (!found) return full(background, threshold);
 
+    // A thin endpoint can fall in an adjacent cell below the density cutoff.
+    // Follow contiguous ink up to one cell beyond the coarse bounds, stopping
+    // at the first blank row/column instead of adding a fixed white border.
+    function columnHasInk(col) {
+      for (var row = ry0; row <= ry1; row++) {
+        if (!ruledRows[row] && mask[row * width + col]) return true;
+      }
+      return false;
+    }
+    function rowHasInk(row) {
+      if (ruledRows[row]) return false;
+      for (var col = rx0; col <= rx1; col++) {
+        if (mask[row * width + col]) return true;
+      }
+      return false;
+    }
+    while (rx0 > Math.max(leftInset, startX - cell) && columnHasInk(rx0 - 1)) rx0--;
+    while (rx1 < Math.min(width - rightInset - 1, endX + cell) && columnHasInk(rx1 + 1)) rx1++;
+    while (ry0 > Math.max(band, startY - cell) && rowHasInk(ry0 - 1)) ry0--;
+    while (ry1 < Math.min(height - band - 1, endY + cell) && rowHasInk(ry1 + 1)) ry1++;
+
     // Ink reaches the ignored band on every side: the page is already
     // full-bleed (ink covers the whole sheet), so nothing can be cut.
     if (rx0 <= band && ry0 <= band &&
@@ -660,7 +796,7 @@
     // Clamp the crop to the inner side of a confirmed spiral-binding run.
     // This also removes edge-shadow components that connect several rings
     // into one large component (and therefore cannot be filtered individually).
-    var bindingPadX = Math.max(2, Math.round(width * opts.padRatio));
+    var bindingPadX = Math.max(0, Math.round(width * opts.padRatio));
     if (bindingCropLimits.minX !== null) {
       rx0 = Math.max(rx0, bindingCropLimits.minX + bindingPadX + 1);
     }
@@ -671,7 +807,10 @@
 
     var boxW = rx1 - rx0 + 1;
     var boxH = ry1 - ry0 + 1;
-    if (boxW * boxH < width * height * opts.minAreaRatio) {
+    // A single short line may be below the area gate on an otherwise
+    // empty page. Require a substantial span and multiple occupied cells.
+    var singleLine = boxW >= width * 0.20 && boxH >= cell && bestComponent.cells.length >= 4;
+    if (!singleLine && boxW * boxH < width * height * opts.minAreaRatio) {
       return full(background, threshold);
     }
     // Already full-bleed (a dense photo, or every cell inked): nothing to cut.
@@ -679,15 +818,37 @@
       return full(background, threshold);
     }
 
-    var padX = Math.max(2, Math.round(width * opts.padRatio));
-    var padY = Math.max(2, Math.round(height * opts.padRatio));
-    // If content enters the excluded frame band, its true edge is unknown.
-    // Keep that side intact unless a confirmed binding sets a stricter limit.
-    var x0 = rx0 <= band && bindingCropLimits.minX === null ? 0 : Math.max(0, rx0 - padX);
-    var y0 = ry0 <= band ? 0 : Math.max(0, ry0 - padY);
-    var x1 = rx1 >= width - 1 - band && bindingCropLimits.maxX === null
-      ? width - 1 : Math.min(width - 1, rx1 + padX);
-    var y1 = ry1 >= height - 1 - band ? height - 1 : Math.min(height - 1, ry1 + padY);
+    var padX = Math.max(0, Math.round(width * opts.padRatio));
+    var padY = Math.max(0, Math.round(height * opts.padRatio));
+    // The outer strip was excluded during layout analysis to reject frames.
+    // When a real stroke touches it, extend only through contiguous ink.
+    function stripHasInk(pos, vertical) {
+      var first = vertical ? ry0 : rx0;
+      var last = vertical ? ry1 : rx1;
+      for (var k = first; k <= last; k++) {
+        var px = vertical ? pos : k;
+        var py = vertical ? k : pos;
+        var localTone = paper[Math.floor(py / side) * cols + Math.floor(px / side)];
+        if (isInk((py * width + px) * 4, localTone)) return true;
+      }
+      return false;
+    }
+    if (rx0 <= band && bindingCropLimits.minX === null) {
+      while (rx0 > 0 && stripHasInk(rx0 - 1, true)) rx0--;
+    }
+    if (rx1 >= width - 1 - band && bindingCropLimits.maxX === null) {
+      while (rx1 < width - 1 && stripHasInk(rx1 + 1, true)) rx1++;
+    }
+    if (ry0 <= band) {
+      while (ry0 > 0 && stripHasInk(ry0 - 1, false)) ry0--;
+    }
+    if (ry1 >= height - 1 - band) {
+      while (ry1 < height - 1 && stripHasInk(ry1 + 1, false)) ry1++;
+    }
+    var x0 = Math.max(0, rx0 - padX);
+    var y0 = Math.max(0, ry0 - padY);
+    var x1 = Math.min(width - 1, rx1 + padX);
+    var y1 = Math.min(height - 1, ry1 + padY);
     var outW = x1 - x0 + 1;
     var outH = y1 - y0 + 1;
     var cropped = outW < width || outH < height;

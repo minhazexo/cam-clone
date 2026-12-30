@@ -72,6 +72,33 @@ async function loadImageCanvas(file) {
     if (typeof bitmap.close === "function") bitmap.close();
   }
 }
+// Scanner apps sometimes append a separate logo and text below the scan.
+// Only ignore a recognized label in the lower right with a blank separator
+// and no other marks to its left. Keep ordinary page numbers and footnotes.
+export async function excludeScannerFooter(page, canvas, viewport) {
+  const { width, height } = canvas;
+  const { items } = await page.getTextContent();
+  const label = items.find((item) => /^(scanned (with|by) )?camscanner$/i.test(item.str?.trim()));
+  if (!label) return;
+  const [x, y] = viewport.convertToViewportPoint(label.transform[4], label.transform[5]);
+  if (x < width * 0.72 || y < height * 0.96 || y > height) return;
+
+  const top = Math.floor(y - height * 0.033);
+  const left = Math.floor(x - width * 0.055);
+  const context = canvas.getContext("2d");
+  const { data } = context.getImageData(0, top, width, height - top);
+  for (let row = 0; row < height - top; row++) {
+    const stop = row < height * 0.005 ? width : left;
+    for (let col = 0; col < stop; col++) {
+      const i = (row * width + col) * 4;
+      if (Math.min(data[i], data[i + 1], data[i + 2]) < 240) return;
+    }
+  }
+  // Only the measurement canvas changes. Export embeds the source PDF.
+  context.fillStyle = "#fff";
+  context.fillRect(left, top, width - left, height - top);
+}
+
 /** Convert a cropped pdf.js viewport rectangle back to source PDF coordinates. */
 export function viewportCropToPdfBounds(viewport, cropBox, sourcePage) {
   const corners = [
@@ -308,6 +335,11 @@ export async function runAutoCropPdf(file, pageLimit, panel) {
         const page = await source.getPage(pageNumber);
         try {
           const rendered = await renderPageToCanvasWithViewport(page, AUTO_CROP.profile);
+          try {
+            await excludeScannerFooter(page, rendered.canvas, rendered.viewport);
+          } catch (error) {
+            logger.debug("Keeping page footer because text inspection failed", error);
+          }
           return {
             ...rendered,
             sourcePage: originalPdf?.getPage(pageNumber - 1) || null,

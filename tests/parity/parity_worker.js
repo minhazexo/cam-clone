@@ -85,7 +85,7 @@ function checkCrop(worker) {
   const original = input.slice();
   const raw = worker.cropPage(input, w, h, false);
   const clean = worker.cropPage(input, w, h, true);
-  assert.deepEqual(raw.cropBox, {x: 88, y: 97, width: 224, height: 306});
+  assert.deepEqual(raw.cropBox, {x: 90, y: 100, width: 220, height: 300});
   assert.deepEqual(clean.cropBox, raw.cropBox);
   assert.deepEqual(input, original);
   assert.equal(clean.data.length, raw.width * raw.height * 4);

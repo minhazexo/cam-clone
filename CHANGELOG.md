@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Improved Auto Crop
 
+- Fit pages to ink on all four sides without adding padding. Follow thin
+  strokes into neighboring cells and retain short lines on sparse pages.
+- Detect connected spiral loops and printed notebook guides. Ignore an isolated
+  CamScanner label only when a clear gap separates it from the scan.
 - Measure paper brightness locally to retain faint writing under uneven light.
 - Keep inset rows of print and diagrams that extend into the outer frame band.
 - Copy retained RGBA rows directly when whitening is off, avoiding a full-page
